@@ -76,6 +76,45 @@ Final: 15.53 → 0.0218 ms per call, 712x, with all verdicts unchanged.
 | 009 | O(1) label stamps; floor and clamp written out | 0.0218 | −28.5% |
 | 010 | Flat pre-filter (discarded) | 0.0221 | +1.4% |
 
+## Second phase: the controller around the check
+
+With the check itself at 0.02 ms, the caller became the cost. Before every check, the
+scene controller rebuilt its agent snapshot: for each of 200 agents it ran a Unity null
+check, `isActiveAndEnabled`, two `transform.position` reads, two world-to-grid conversions
+(each re-reading the grid's own transform, rotation and position), and a `new` of a 56 B
+snapshot object. A second, frozen harness timed the controller call with agents moving
+every frame. Its correctness check is that the snapshot matches a frozen copy field for
+field after every call (positions bit-exact), and that the result matches a frozen copy of
+the wrapper.
+
+| # | Change | ms per call | Δ |
+|---|--------|------------:|--:|
+| 001 | Baseline: snapshot 0.267 of 0.279 ms; 10.9 KB allocated per call | 0.279 | |
+| 002 | One position read and one conversion per agent (the cell is the floor of the same conversion) | 0.171 | −38.7% |
+| 003 | Pooled snapshot objects, every field rewritten (allocation 10.9 KB → 0) | 0.164 | −4.3% |
+| 004 | Batch conversion that reads the grid frame once, through the same private helper as the single form | 0.0985 | −39.8% |
+| 005 | Agent's `Transform` cached on first read (a reference null test, not Unity's `==`) | 0.0784 | −20.4% |
+
+The lesson is that in a Unity editor, native property calls (`transform`, `position`,
+`rotation`, `isActiveAndEnabled`) cost a few hundred ns each and dominated. Every call
+removed per agent paid off at about the predicted rate. The batch form was pinned bit for
+bit against the single form on rotated and scaled frames, with a planted wrong rotation as
+the RED proof.
+
+**Measuring allocation in the Unity editor.** Run a positive control before trusting any
+reading:
+
+| Probe | 200 × 56 B objects | 1 MiB array | nothing |
+|---|---:|---:|---:|
+| `GC.GetAllocatedBytesForCurrentThread()` | 0 | 0 | 0 |
+| `GC.GetTotalMemory(false)` delta | 0 | 1,052,672 | 0 |
+| `ProfilerRecorder` "GC Allocated In Frame" | 11,200 | 1,048,608 | 0 |
+| `ProfilerRecorder` "GC Allocation In Frame Count" | 200 | 1 | 0 |
+
+`GetAllocatedBytesForCurrentThread` read 0 even for a megabyte, so a test asserting
+"allocates zero bytes" with it can never fail. `GetTotalMemory` only sees block-sized
+growth. The profiler counters were exact, in both bytes and count.
+
 ## What Didn't Work
 
 - **Flattening the shortest-path pre-filter (neutral, discarded).** On cells that sit on
@@ -85,6 +124,8 @@ Final: 15.53 → 0.0218 ms per call, 712x, with all verdicts unchanged.
   That was correct, because corner rules cannot change reachability (point 1 above).
   A positive control has to break the property under test. Ignoring the footprint in
   the flood turned the assertions red.
+- **The first allocation probe read 0 for a known allocation** (see the table above). An
+  instrument that can only report "no allocation" is a decoration; the control caught it.
 - **Noise.** An identical baseline rerun read 10% faster, uniformly across all cases,
   under machine load 11 to 12. Gains under 10% were rerun.
 
