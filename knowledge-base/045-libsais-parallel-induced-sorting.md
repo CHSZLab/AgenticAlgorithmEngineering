@@ -7,11 +7,11 @@ Make libsais (SA-IS with induced sorting, the fastest open-source 32-bit suffix 
 one core) and 8 threads (`libsais_omp`, one thread per physical core of a 16-core Xeon Silver 4216,
 6-channel DDR4). Metric: geometric mean of the time ratios of both modes against the unmodified code.
 Hard gates: the suffix array is identical (it is unique, so any correct algorithm qualifies), peak RSS at
-most +1%, no input assumptions. 30 experiments, 14 kept (several as multi-component changes).
+most +1%, no input assumptions. 53 experiments after the baseline, 23 kept (several as multi-component changes).
 
 ## What Worked
 
-**Score 0.832 (8 threads about 0.73 of the original, serial about 0.96).** The library is heavily
+**Score 0.802 measured directly (8 threads 0.687 of the original, serial 0.936).** The library is heavily
 tuned for memory-level parallelism; almost all gains came from removing serial steps that 8 threads
 wait on, not from making any loop faster.
 
@@ -51,6 +51,16 @@ wait on, not from making any loop faster.
    failed alone; as separate commits measured together (multi-component) and attributed by phase
    timers they were kept.
 
+8. **Replace a random scatter by partitioning (serial -1.7%, 8 threads -2.5%).** A scatter of one value per
+   entry over 200 MB costs a full miss each (8-10 ns serial). Write (slot, value) pairs into cache-sized
+   regions with streaming stores (software write combining), then scatter each region inside the cache
+   and emit it directly: 4 GB of line traffic become about 0.9 GB. Order outputs so that unread pairs are
+   not overwritten, and sample the input first: regular texts already stream and lose from it.
+9. **Look for dependency chains where the profile says "memory".** A right-to-left loop over the bits of
+   a mask (bsr, xor, sub, shl by cl, xor: 8-9 cycles per entry) looked like a memory limit for 47
+   experiments. Reversing the word once and clearing the lowest bit gave 2% at 8 threads. Compiling one
+   suspect function for other instructions (BMI2) is a cheap probe; always add a placebo clone.
+
 ## What Didn't Work
 
 - Owner-parallel versions of steps whose serial loop is already ~2-3 ns per entry (dense partial
@@ -64,15 +74,29 @@ wait on, not from making any loop faster.
 - The 8-bit induction scans at 8 threads run at the machine's random-read ceiling (685M reads/s on
   4 KB pages, measured with a microbenchmark); nothing short of fewer accesses helps there.
 
+- Extra or fewer prefetches: one text prefetch per entry instead of two (+6%, the rare line crossings are
+  full misses), prefetch of write targets (0 to +2%, the fill buffers are the limit), non-temporal hints (+14%).
+- Text-only huge pages at 8 threads, work stealing of block parts, branch-free classification, huge page for
+  a 512 KB buffer.
+
 ## Experiment Data
 
 | | serial | 8 threads |
 |---|---|---|
-| english | 4.44 -> 4.26 s | 1.79 -> 1.28 s |
-| dna | 3.54 -> 3.46 s | 1.30 -> 0.95 s |
+| english | 4.45 -> 4.15 s | 1.80 -> 1.20 s |
+| dna | 3.56 -> 3.36 s | 1.31 -> 0.91 s |
 
-Score trajectory (product of kept step scores): 0.946, 0.929, 0.921, 0.908, 0.890, 0.884, 0.877,
-0.870, 0.858, 0.852, 0.847, 0.842, 0.838, 0.832.
+Score measured directly against the original: 0.834 after 34 experiments, 0.802 after 54 (counting the
+baseline as the first). The products of the kept step scores (0.831 and 0.789) overstate the gain: step runs
+of 8-thread changes also showed small serial gains, probably from code placement. Report the direct run.
+The last kept change (lower parallel limits, 0.993) bundles two parts that failed alone and is borderline.
+
+## Adversarial Texts
+
+Added parallel code must bound its barriers and scans by the machine, not by the input: a parallel move
+of a periodic text's bucket by one slot needed millions of barriers (20-90x slower), per-chunk scans to
+the end of a run repeated on all-equal text, and huge pages slowed Thue-Morse texts by 1.36x. Keep
+periodic, all-equal, Fibonacci and Thue-Morse texts in the routine checks.
 
 ## Measurement Pitfall
 
