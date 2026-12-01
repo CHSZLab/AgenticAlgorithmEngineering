@@ -20,14 +20,14 @@ level 19 (`btultra2` optimal parser), starting from a speed-optimized build.
 
 ## What Worked
 
-After 18 hypotheses (14 kept, of which the last 3 are regression fixes without a size gain):
+After 19 hypotheses (15 kept, of which the last 4 are regression fixes without a size gain):
 
 | | before | after |
 |---|---|---|
 | size, overall | 1.000 | 0.9487 |
 | size, level 1 | 1.000 | 0.9014 |
 | size, level 19 | 1.000 | 0.9985 |
-| speed score | 0.878 | 0.947 |
+| speed score | 0.878 | 0.951 |
 
 1. **Price each lever by size gained per unit of time, before spending time.** Level 1 was far from its
    speed/size frontier; level 19 was close to it.
@@ -95,8 +95,8 @@ After 18 hypotheses (14 kept, of which the last 3 are regression fixes without a
 ## Corrections After the Session
 
 An adversarial matrix (856 cases, all decoded correctly by the unmodified decoder) found regressions
-that the 8 tuning files and the held-out gate did not show. Three fixes cost 0.06% of size in total
-(0.9481 to 0.9487) at an unchanged speed score (0.947):
+that the 8 tuning files and the held-out gate did not show. Four fixes cost 0.06% of size in total
+(0.9481 to 0.9487) and raised the speed score from 0.947 to 0.951, nearly all of it by the last one:
 
 - **Middle insertion displaced useful entries.** Inserting the middle of every match made Thue-Morse
   text at level 1 20 times larger (1 MB) and 6 times larger (8 MB). Limiting it to matches of at most
@@ -106,10 +106,21 @@ that the 8 tuning files and the held-out gate did not show. Three fixes cost 0.0
   times larger at level 19. Returning to 0.2 bits fixed it, for +0.05% level-19 size.
 - **Price tables inherited from the starting build** made 1 KB inputs with few matches up to 1.8 times
   slower at level 19. Updating only the changed entries fixed it, with identical output.
+- **Periodic data at level 1 was 1.7-2.8 times slower (one-shot).** Two causes:
+  - Each lazy step counted a long match again. Skipping the lazy steps from 1024 bytes on fixed this;
+    lower limits cost size.
+  - The inlined count loop's speed depended on code layout alone (up to 2 times at 1 MB and above;
+    hardware counters were not available, so the cause is not proven). One out-of-line loop with a
+    pinned start, reached after four inlined words, fixed this. With one inlined word the call cost 8%
+    on normal files, with four 0.6% in a pre-filter.
+
+  Afterwards periodic one-shot inputs took 0.5-0.8 of the unmodified time. In the full run level-1
+  compression became 1.3% slower, more than the pre-filter showed.
 
 Not fixed, all relative to the unmodified code:
-- Level 1: periodic data is 2-3 times slower, Thue-Morse text 2.3-2.9 times slower (1-8 MB), and the
-  Silesia files about 31% slower (the price of the size gain).
+- Level 1: periodic data streamed at 8 MB is 1.3-1.5 times slower, Thue-Morse text 1.9 times at 1 KB and
+  up to 1.2 times at 8 MB, two- and four-symbol data and records 1.1-1.6 times (mostly 5-10% smaller),
+  and the Silesia files about 33% slower (the price of the size gain).
 - Level 19: runs of equal bytes are about 2 times slower (but 26-29% smaller), noisy repeats of 8 MB
   are 5.6% larger (but 2.4 times faster).
 - Small size losses, not attributed to single changes: two-symbol data 3-9%, four-symbol data at
