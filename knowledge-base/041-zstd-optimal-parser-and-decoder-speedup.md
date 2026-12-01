@@ -39,8 +39,8 @@ Level-19 output is 0.09% smaller, and level-1 output is byte-identical.
    compression, identical output).** `btultra2` prices every candidate length of
    every match. Each price recomputed `ZSTD_highbit32`, a fractional-bit weight
    and a table lookup from the symbol statistics. These statistics only change
-   once per block, so per-code tables for literal length, match length and
-   offset code are filled once in `ZSTD_setBasePrices`. The inner price then
+   after a series of sequences, so per-code tables for literal length, match length and
+   offset code are filled in `ZSTD_setBasePrices`. The inner price then
    becomes two loads and an add. The gain was largest on repetitive inputs (xml
    and nci -21%), where many lengths are scanned per position. A flat profile
    under-weighted this: the price work was spread over many small inlined
@@ -82,6 +82,7 @@ Level-19 output is 0.09% smaller, and level-1 output is byte-identical.
    constant was simply too low for this corpus. Check a cost-model constant
    before trading quality for speed elsewhere. One caveat: the size gain was
    concentrated on one file (osdb -1.3%), and text files grew (+0.13% to +0.42%).
+   The handicap was later taken back, see "Corrections After the Session".
 
 5. **Code placement of the decoder's hot loop (-5% to -9% decompression).** On a
    Skylake-derived core with the JCC-erratum microcode, a jump that crosses or
@@ -94,7 +95,7 @@ Level-19 output is 0.09% smaller, and level-1 output is byte-identical.
 
 ## Experiment Data
 
-19 experiments: 9 kept (one of them a correctness fix), 10 discarded. Step
+18 hypotheses: 9 kept (one of them a correctness fix), 9 discarded. Step
 scores of the kept changes, each measured against the previous best:
 
 | change | step score | main effect |
@@ -132,6 +133,28 @@ scores of the kept changes, each measured against the previous best:
   It was missed because sanitizer checks ran only at the benchmarked levels.
   Run sanitizers on every code path the change touches, not just the benchmarked
   levels.
+
+## Corrections After the Session
+
+Both problems below were found later, by a matrix of adversarial and small inputs.
+The tuning files and the held-out gate did not show them.
+
+- **The price tables slowed inputs with few matches** by up to 1.8x (1 KB inputs at
+  level 19). The tables are refilled after every series of sequences, which costs
+  121 logarithms, and that dominates when a series holds few sequences. Updating
+  only the entries whose frequency changed fixed it (1.82 to 0.96 and 1.63 to 0.92
+  of the unmodified time), with identical output. Adding the sums at each lookup
+  instead also fixed it, but cost 2% on normal files.
+- **The 1-bit handicap enlarged arrays of 4-byte counters** by 2.34x (64 KB) and
+  1.48x (1 MB) at level 19, and Fibonacci text by 1.30x at level 16, because 3-byte
+  matches lost against literals. Exempting only repeat offsets did not fix it.
+  Returning to 0.2 bits did, for +0.05% level-19 size and no measurable time: the
+  speedup had come from the earlier scan stop, not from the handicap. So the
+  handicap recommendation of item 4 is withdrawn.
+
+Both fixes were made and measured on the later size-tuned code of the same library.
+Lesson: **test a cost-model constant on regular and synthetic data, and time small
+inputs, before keeping it.**
 
 ## Code Example
 
