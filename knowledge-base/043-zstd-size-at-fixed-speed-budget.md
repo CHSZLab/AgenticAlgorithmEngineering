@@ -20,13 +20,13 @@ level 19 (`btultra2` optimal parser), starting from a speed-optimized build.
 
 ## What Worked
 
-After 16 experiments (11 kept):
+After 18 hypotheses (14 kept, of which the last 3 are regression fixes without a size gain):
 
 | | before | after |
 |---|---|---|
-| size, overall | 1.000 | 0.9481 |
-| size, level 1 | 1.000 | 0.9007 |
-| size, level 19 | 1.000 | 0.9980 |
+| size, overall | 1.000 | 0.9487 |
+| size, level 1 | 1.000 | 0.9014 |
+| size, level 19 | 1.000 | 0.9985 |
 | speed score | 0.878 | 0.947 |
 
 1. **Price each lever by size gained per unit of time, before spending time.** Level 1 was far from its
@@ -55,7 +55,8 @@ After 16 experiments (11 kept):
 
 4. **Insert positions near the end of each match.** After a match the fast finder inserts only two
    positions. Adding ip-1 and ip-4 gave -0.7% level-1 size at no measurable cost: data after a match
-   tends to continue an earlier repeat. The middle of the match added -0.2%. Spreading insertions
+   tends to continue an earlier repeat. The middle of the match added -0.2%; it must be
+   limited to matches of at most 16 bytes (see "Corrections After the Session"). Spreading insertions
    evenly over the match was worse.
 
 5. **Window and table size interact.** With a larger table, candidates pointed past the 512 KB level-1
@@ -75,6 +76,7 @@ After 16 experiments (11 kept):
 
 - **The tuning-set speed score overstates a hidden-set budget.** The held-out gate passed at 0.9507
   and failed at 0.9542 (a 2^18 table) and at 0.9552. Spend a speed budget in small steps.
+  These gate failures also guided later choices, so the held-out set was not fully unseen.
 - **Changes that move time into the decoder.** A 6-byte hash gave -0.34% level-1 size and was 1%
   faster to compress, but made decoding 3.3% slower and failed the gate. Time decompression in every
   prefilter, not only compression.
@@ -89,6 +91,33 @@ After 16 experiments (11 kept):
   loops** (the default was best).
 - **A second parse of each block with that block's own statistics** (the iterated cost model of brotli
   q11 and LZMA): too expensive for the remaining speed budget.
+
+## Corrections After the Session
+
+An adversarial matrix (856 cases, all decoded correctly by the unmodified decoder) found regressions
+that the 8 tuning files and the held-out gate did not show. Three fixes cost 0.06% of size in total
+(0.9481 to 0.9487) at an unchanged speed score (0.947):
+
+- **Middle insertion displaced useful entries.** Inserting the middle of every match made Thue-Morse
+  text at level 1 20 times larger (1 MB) and 6 times larger (8 MB). Limiting it to matches of at most
+  16 bytes gave 0.99 and 0.82 of the unmodified size, for +0.08% level-1 size. Limits of 32 and 64
+  still left 1.9 and 8.5 times.
+- **A 1-bit per-match handicap inherited from the starting build** made arrays of counters up to 2.34
+  times larger at level 19. Returning to 0.2 bits fixed it, for +0.05% level-19 size.
+- **Price tables inherited from the starting build** made 1 KB inputs with few matches up to 1.8 times
+  slower at level 19. Updating only the changed entries fixed it, with identical output.
+
+Not fixed, all relative to the unmodified code:
+- Level 1: periodic data is 2-3 times slower, Thue-Morse text 2.3-2.9 times slower (1-8 MB), and the
+  Silesia files about 31% slower (the price of the size gain).
+- Level 19: runs of equal bytes are about 2 times slower (but 26-29% smaller), noisy repeats of 8 MB
+  are 5.6% larger (but 2.4 times faster).
+- Small size losses, not attributed to single changes: two-symbol data 3-9%, four-symbol data at
+  level 16 4.6%, records 1.6-2.7%.
+- Not tested: inputs over 8 MB, multithreading, other compilers.
+
+Lesson: **test insertion policies and cost-model constants on synthetic regular data.** The tuning
+corpus and a held-out set of natural files cannot show such losses.
 
 ## Environment
 
