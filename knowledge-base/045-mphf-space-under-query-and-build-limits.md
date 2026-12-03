@@ -31,6 +31,14 @@ no space growth on any instance. Baseline: 1.946 bits/key.
   slice length, layouts, bucket size, cost-function origin, window size and
   priority weights in minutes. Result: the defaults sat on the constrained
   front; 9-bit seeds would save 3.7% but cost 45% construction.
+- **Fix edge effects where the query path is cold.** At the first level a
+  wrap-around costs fast-path instructions, but on the following levels (only
+  reached by ~0.5% of keys) the slice start can be drawn from a range longer by
+  one slice length L, shifted down by L/2 and clamped to [0, m - L]: on average
+  the end slots are then reachable from as many slices as the bulk. Level-2
+  bumped keys dropped 55-60%; -0.16% bits on 10^6 keys, -0.06% geomean, with
+  no measurable query or construction cost (kept). Clamping (unlike wrapping)
+  keeps slice starts monotone in the hash, so a windowed sweep works unchanged.
 - **Screen the query cost of a format change separately from the change.**
   Adding only the decode (or a never-taken wrap) to the query path and running
   the benchmark on a subset answers "can this ever pass?" in two minutes.
@@ -55,6 +63,29 @@ no space growth on any instance. Baseline: 1.946 bits/key.
   obstructing bucket (-6.5% bumps for +25% construction). Re-placing bumped
   buckets after the sweep can never succeed (occupancy only grows).
 - **Last-level tuning** (range slack, bucket size, threshold): +-0.0001 bits/key.
+- **Removing "overhead" instructions from the hot query.** In cache, query time
+  grows ~4-5% per added instruction (IPC ~2, latency-chain bound), but the
+  reverse does not hold blindly: replacing a store-to-load field extraction by
+  an equivalent variable shift made in-cache batch queries 7% slower. The
+  store/load kept the seed-dependent part off the critical chain and let
+  independent queries overlap; read source comments about memory-level
+  parallelism before "simplifying".
+- **Squeezing the remap.** An Elias-Fano sequence of the free slots uses ~9.5
+  bits per entry against ~9.0 bits of entropy for an arbitrary hole set;
+  subtracting the index from each value never changes the low-bit width when
+  u/n ~ 190, and the select inventory is 1.5% of the remap. Narrower seeds on
+  the following levels also lose: every bumped key costs ~11.5 bits, so with
+  16-64 seeds the extra bumps outweigh the seed bits saved.
+- **Steering seeds toward low-demand edge slots** (cost bonus): only moves which
+  edge slots stay empty; the holes are demand-limited.
+- **Priority for large buckets**: bumped keys are spread over bucket sizes
+  (sizes 5-8 give 64%, >= 11 only 9%); stronger large-bucket priority raised
+  bumped keys by 4-10%. Single-key buckets are bumped only at the window tail,
+  by design (cheapest bump).
+- **CPU-specific slow-path speedups.** A broadword select beats PDEP only on
+  CPUs with microcoded PDEP (Zen 1/2); on Intel and Zen 3+ it is ~8-10 cycles
+  slower per call. Spending that "budget" on space would be tuning for one
+  machine.
 
 ## Pitfall: code layout
 
@@ -79,6 +110,15 @@ not "fix" it with alignment hacks aimed at the benchmark loop.
 | 008 | 9-bit packed seeds | -2..-3.8% | discard (loop +40..100%) |
 | 009 | drop duplicate remap entries | <= -0.07% | not pursued |
 | 010 | fewer bumps at bucket size 4.4 | needs -40% bumps, best -0.8% | discard |
+| 011 | codegen analysis of fast path | - | ~4-5% per instruction |
+| 012 | leaner get (shift instead of store/load) | 0 (budget) | discard (batch +7%) |
+| 013 | remap hole - index | -0.002% | discard (analysis) |
+| 014 | 4-6 bit seeds on following levels | worse | discard (analysis) |
+| 015 | edge-slot cost bonus | ~0 | discard |
+| 016 | sparser select inventory / other remap | <= -0.02% | discard |
+| 017 | local select for remap lookup | - | discard (CPU-specific) |
+| 018 | bump histogram, large-bucket priority | +4..10% bumps | discard |
+| 019 | clamped slice starts on following levels | -0.06% (-0.16% on 10^6) | keep |
 
 ## Environment
 
