@@ -37,8 +37,13 @@ no space growth on any instance. Baseline: 1.946 bits/key.
   one slice length L, shifted down by L/2 and clamped to [0, m - L]: on average
   the end slots are then reachable from as many slices as the bulk. Level-2
   bumped keys dropped 55-60%; -0.16% bits on 10^6 keys, -0.06% geomean, with
-  no measurable query or construction cost (kept). Clamping (unlike wrapping)
+  no measurable query or construction cost. Clamping (unlike wrapping)
   keeps slice starts monotone in the hash, so a windowed sweep works unchanged.
+  It passed all benchmark rules but was reverted by the project owner: it
+  needed a stored flag (changing how serialized data is read) and changed the
+  outcome of a failure-mode test. Check early whether the project accepts
+  format changes and test edits; a library's tests can pin its types and
+  failure behaviour as hard as any benchmark limit.
 - **Screen the query cost of a format change separately from the change.**
   Adding only the decode (or a never-taken wrap) to the query path and running
   the benchmark on a subset answers "can this ever pass?" in two minutes.
@@ -82,6 +87,17 @@ no space growth on any instance. Baseline: 1.946 bits/key.
   (sizes 5-8 give 64%, >= 11 only 9%); stronger large-bucket priority raised
   bumped keys by 4-10%. Single-key buckets are bumped only at the window tail,
   by design (cheapest bump).
+- **Remapping the seed alphabet.** The chosen first-level seeds had empirical
+  entropy 8.00 bits (uniform: the offset is a random hash field plus a seed
+  multiple, so the best seed does not depend on its value), the output range
+  had no slack, and seed -> (layout, rotation) is a bijection onto the full
+  candidate set: no reordering can change feasibility.
+- **Dropping remap entries of empty following-level slots.** Gross -0.02 to
+  -0.09%, but marking the 1-4% empty slots for a rank costs as many bits as
+  the entries removed: net zero or negative.
+- **Accounting checks.** The measured size counted lengths of boxed slices (no
+  capacity slack); fixed overhead was 0.0017 bits/key at 10^6 and the rest of
+  the small-instance excess was algorithmic (holes, second-level bumps).
 - **CPU-specific slow-path speedups.** A broadword select beats PDEP only on
   CPUs with microcoded PDEP (Zen 1/2); on Intel and Zen 3+ it is ~8-10 cycles
   slower per call. Spending that "budget" on space would be tuning for one
@@ -118,7 +134,13 @@ not "fix" it with alignment hacks aimed at the benchmark loop.
 | 016 | sparser select inventory / other remap | <= -0.02% | discard |
 | 017 | local select for remap lookup | - | discard (CPU-specific) |
 | 018 | bump histogram, large-bucket priority | +4..10% bumps | discard |
-| 019 | clamped slice starts on following levels | -0.06% (-0.16% on 10^6) | keep |
+| 019 | clamped slice starts on following levels | -0.06% (-0.16% on 10^6) | kept, then reverted (format flag, test edit) |
+| 020 | last level: clamping, tighter range | <= -0.01% | discard |
+| 021 | level-2 bucket size; seed alphabet | 0 (entropy 8.00 bits) | discard |
+| 022 | drop entries of empty following slots | net ~0 | discard |
+| 024 | size accounting; wider level-2 seeds | -0.01% / worse | discard |
+
+Final: -0.03% bits/key geomean (only exp 005), all time metrics within noise.
 
 ## Environment
 
