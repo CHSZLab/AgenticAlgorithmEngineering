@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Build claude-plugin/, the edition of AAE for Anthropic's plugin directory.
+"""Build directory-plugin/, the edition of AAE for Anthropic's plugin directory.
 
 The directory accepts only Markdown, text, JSON, YAML and images from plugins of
 organizations that are not Verified, no symbolic links, and no commands that
 download code. This script derives such an edition from the sources of truth:
 
-  AAE.md                      -> claude-plugin/skills/aae/SKILL.md (adapted, see EDITS)
-  templates/report/*          -> claude-plugin/skills/aae/report-template.md
+  AAE.md                      -> directory-plugin/skills/aae/SKILL.md (adapted, see EDITS)
+  templates/report/*          -> directory-plugin/skills/aae/report-template.md
                                  (the LaTeX skeleton plus the generated files of an
                                  example session, produced by build_report.py)
-  knowledge-base/*.md         -> claude-plugin/skills/aae/knowledge-base/
-  img/icon.png                -> claude-plugin/.claude-plugin/icon.png
+  knowledge-base/*.md         -> directory-plugin/skills/aae/knowledge-base/
+  img/icon.png                -> directory-plugin/.claude-plugin/icon.png
 
 Run it after changing any of these and commit the result:
 
-  python3 scripts/build_claude_plugin.py          # rewrite claude-plugin/
-  python3 scripts/build_claude_plugin.py --check  # exit 1 if claude-plugin/ is out of date
+  python3 scripts/build_claude_plugin.py          # rewrite directory-plugin/
+  python3 scripts/build_claude_plugin.py --check  # exit 1 if directory-plugin/ is out of date
 
 Every edit asserts that its anchor text exists, so a change in AAE.md that would
 silently break the edition makes this script fail instead.
@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "claude-plugin"
+OUT = ROOT / "directory-plugin"
 SKILL = OUT / "skills" / "aae"
 
 PLUGIN_JSON = {
@@ -259,13 +259,13 @@ def build(dest):
 def main():
     if "--check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            tmp = Path(d) / "claude-plugin"
+            tmp = Path(d) / "directory-plugin"
             build(tmp)
             diff = subprocess.run(["diff", "-r", str(tmp), str(OUT)], capture_output=True, text=True)
             if diff.returncode != 0:
-                print("claude-plugin/ is out of date; run python3 scripts/build_claude_plugin.py\n" + diff.stdout[:3000])
+                print("directory-plugin/ is out of date; run python3 scripts/build_claude_plugin.py\n" + diff.stdout[:3000])
                 sys.exit(1)
-            print("claude-plugin/ is up to date")
+            print("directory-plugin/ is up to date")
         return
     build(OUT)
     print(f"wrote {OUT}")
