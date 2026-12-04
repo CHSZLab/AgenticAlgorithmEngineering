@@ -35,7 +35,7 @@ SKILL = OUT / "skills" / "aae"
 PLUGIN_JSON = {
     "name": "agentic-algorithm-engineering",
     "displayName": "Agentic Algorithm Engineering",
-    "version": "1.13",
+    "version": json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"],
     "description": "Agentic Algorithm Engineering: autonomous performance tuning through falsifiable "
                    "hypotheses, benchmarks, numbered patches, and a PDF report.",
     "author": {"name": "Christian Schulz"},
