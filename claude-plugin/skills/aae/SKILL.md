@@ -1,6 +1,6 @@
 ---
 name: aae
-description: Use when asked to autonomously optimize, tune, or speed up a program (running time, throughput, quality, memory) with the Agentic Algorithm Engineering cycle of falsifiable hypotheses, benchmarks, and keep/discard decisions, or when the user invokes /aae:aae in Claude Code.
+description: Use when asked to autonomously optimize, tune, or speed up a program (running time, throughput, quality, memory) with the Agentic Algorithm Engineering cycle of falsifiable hypotheses, benchmarks, and keep/discard decisions, or when the user invokes /agentic-algorithm-engineering:aae in Claude Code.
 ---
 
 # Autonomous Performance Tuning via the Algorithm Engineering Cycle

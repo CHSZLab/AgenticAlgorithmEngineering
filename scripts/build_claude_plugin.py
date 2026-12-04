@@ -33,9 +33,9 @@ OUT = ROOT / "claude-plugin"
 SKILL = OUT / "skills" / "aae"
 
 PLUGIN_JSON = {
-    "name": "aae",
+    "name": "agentic-algorithm-engineering",
     "displayName": "Agentic Algorithm Engineering",
-    "version": "1.12.1",
+    "version": "1.12.2",
     "description": "Agentic Algorithm Engineering: autonomous performance tuning through falsifiable "
                    "hypotheses, benchmarks, numbered patches, and a PDF report.",
     "author": {"name": "Christian Schulz"},
@@ -95,7 +95,7 @@ def skill_md():
     t = (ROOT / "AAE.md").read_text()
 
     t = edit(t, "or when the user invokes $aae in Codex or /aae in Claude Code.",
-             "or when the user invokes /aae:aae in Claude Code.")
+             "or when the user invokes /agentic-algorithm-engineering:aae in Claude Code.")
     t = cut_section(t, "## Codex sessions\n", "## Setup\n")
 
     t = edit(t, "by opening a pull request to the AAE repository and updating it every 10 experiments (see [Contributing Back](#contributing-back))",
