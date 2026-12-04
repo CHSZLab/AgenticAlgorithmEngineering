@@ -40,6 +40,10 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 
 ## What's New
 
+**Version 1.13.1 (2026-12-04)**
+
+- **Why not just `/goal`?** New README section on how AAE differs from Claude Code's `/goal`, and on the typical workflow: let AAE run, then merge only the patches that fit.
+
 **Version 1.13 (2026-12-04)**
 
 - **Patch complexity in the report:** the contents and accepted-changes tables have two new columns, *Files* (files touched) and *Lines changed* (added plus removed lines, with a size bar on a log scale). Each experiment page shows the same numbers above its diff, so readers can weigh every gain against the size of the change that produced it.
