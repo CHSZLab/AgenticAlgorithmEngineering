@@ -13,8 +13,8 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.24537749"
     description: "Zenodo concept DOI (all versions)"
-version: "1.12.1"
-date-released: "2026-11-25"
+version: "1.13"
+date-released: "2026-12-04"
 keywords:
   - algorithm engineering
   - AI agents

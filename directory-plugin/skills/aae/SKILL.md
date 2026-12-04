@@ -243,7 +243,7 @@ Never renumber or rewrite existing patches. If a later experiment undoes an earl
 
 ## Experiment Report
 
-As a side artifact, the agent maintains a PDF report of the whole session: a title page with summary and contents, the trajectory of the metric over all experiments, the list of accepted patches, and **one page per tested hypothesis** (kept, discarded, and crashed alike) with the hypothesis, intuition, prediction, measurements, verdict, reflection, and the code change.
+As a side artifact, the agent maintains a PDF report of the whole session: a title page with summary and contents, the trajectory of the metric over all experiments, the list of accepted patches, and **one page per tested hypothesis** (kept, discarded, and crashed alike) with the hypothesis, intuition, prediction, measurements, verdict, reflection, and the code change. To let readers judge the complexity of each patch, the contents and accepted-changes tables and every experiment page show the number of files touched and lines changed (added plus removed, with a size bar), computed from the experiment's `change.patch`.
 
 **Template.** This skill ships the report template in `report-template.md`, next to this file. During setup, create `report/experiments/` and copy the LaTeX skeleton from `report-template.md` into `report/report.tex`.
 
