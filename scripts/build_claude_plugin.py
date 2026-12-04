@@ -35,7 +35,7 @@ SKILL = OUT / "skills" / "aae"
 PLUGIN_JSON = {
     "name": "agentic-algorithm-engineering",
     "displayName": "Agentic Algorithm Engineering",
-    "version": "1.12.2",
+    "version": json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"],
     "description": "Agentic Algorithm Engineering: autonomous performance tuning through falsifiable "
                    "hypotheses, benchmarks, numbered patches, and a PDF report.",
     "author": {"name": "Christian Schulz"},
@@ -73,6 +73,10 @@ Rules for the generated files:
   change is read from `generated/diffs/NNN.diff` (the experiment's `change.patch` without the
   commit header); shorten very long diffs so that the page stays one page.
 - `accepted.tex` lists the kept changes in acceptance order with their patch files.
+- Count the files touched and the lines changed (added plus removed lines inside hunks) of every
+  `change.patch`. The contents table in `summary.tex` and the table in `accepted.tex` show them
+  in the columns `Files` and `Lines changed`, the latter with a bar on a log scale relative to
+  the largest change of the session; each experiment page shows them above its diff.
 """
 
 

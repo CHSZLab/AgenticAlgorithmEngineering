@@ -38,6 +38,15 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 </p>
 <p align="center"><em>Trajectory of the running time over all experiments, and one of the pages per hypothesis (hypothesis, prediction, measurements, verdict, code change)</em></p>
 
+## What's New
+
+**Version 1.13 (2026-12-04)**
+
+- **Patch complexity in the report:** the contents and accepted-changes tables have two new columns, *Files* (files touched) and *Lines changed* (added plus removed lines, with a size bar on a log scale). Each experiment page shows the same numbers above its diff, so readers can weigh every gain against the size of the change that produced it.
+- **Plugin directory edition:** `directory-plugin/` (plugin name `agentic-algorithm-engineering`) is generated from the sources by `scripts/build_claude_plugin.py` and ships the skill, the report template and the knowledge base without programs.
+- **Knowledge base:** new entry 044 on replacing hand-written secp256k1 `BigInteger` arithmetic in Java.
+- **Citation:** Zenodo concept DOI in the README, the homepage and `CITATION.cff`.
+
 ## Quick Start
 
 In Claude Code:

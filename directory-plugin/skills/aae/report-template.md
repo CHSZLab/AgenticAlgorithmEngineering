@@ -21,6 +21,10 @@ Rules for the generated files:
   change is read from `generated/diffs/NNN.diff` (the experiment's `change.patch` without the
   commit header); shorten very long diffs so that the page stays one page.
 - `accepted.tex` lists the kept changes in acceptance order with their patch files.
+- Count the files touched and the lines changed (added plus removed lines inside hunks) of every
+  `change.patch`. The contents table in `summary.tex` and the table in `accepted.tex` show them
+  in the columns `Files` and `Lines changed`, the latter with a bar on a log scale relative to
+  the largest change of the session; each experiment page shows them above its diff.
 
 ## Skeleton: `report/report.tex`
 
@@ -280,12 +284,13 @@ Machine: & 8 cores, 32 GB RAM\\
 Date: & 2026-11-21\\
 \end{tabularx}}
 \subsection*{Contents (one page per hypothesis)}
-{\small\begin{tabularx}{\linewidth}{@{}l X l r r@{}}
-\toprule Exp & Hypothesis & Status & time & Page\\\midrule
-\hyperref[exp:1]{E001} & Baseline & \baseline & 2.572 & \pageref{exp:1}\\
-\hyperref[exp:2]{E002} & Bucket queue in refinement & \keep & 2.181 & \pageref{exp:2}\\
-\hyperref[exp:3]{E003} & Cache-aligned node array & \discard & 2.203 & \pageref{exp:3}\\
+{\small\begin{tabularx}{\linewidth}{@{}l X l r r l r@{}}
+\toprule Exp & Hypothesis & Status & time & Files & \multicolumn{1}{l}{Lines changed} & Page\\\midrule
+\hyperref[exp:1]{E001} & Baseline & \baseline & 2.572 & \textcolor{ink!40}{--} & \textcolor{ink!40}{--} & \pageref{exp:1}\\
+\hyperref[exp:2]{E002} & Bucket queue in refinement & \keep & 2.181 & 1 & \makebox[1.5cm][l]{\textcolor{safe!75}{\rule{0.750cm}{1.3ex}}\textcolor{unsafe!70}{\rule{0.750cm}{1.3ex}}\textcolor{ink!10}{\rule{0.000cm}{1.3ex}}}\hspace{0.5em}\makebox[2.4em][r]{2} & \pageref{exp:2}\\
+\hyperref[exp:3]{E003} & Cache-aligned node array & \discard & 2.203 & 1 & \makebox[1.5cm][l]{\textcolor{safe!75}{\rule{0.750cm}{1.3ex}}\textcolor{unsafe!70}{\rule{0.750cm}{1.3ex}}\textcolor{ink!10}{\rule{0.000cm}{1.3ex}}}\hspace{0.5em}\makebox[2.4em][r]{2} & \pageref{exp:3}\\
 \bottomrule\end{tabularx}}
+\par{\footnotesize\color{ink!80}\emph{Files}: files touched; \emph{lines changed}: added plus removed lines of the patch, bar on a log scale relative to the largest change of the session (\textcolor{safe}{added}, \textcolor{unsafe}{removed}).}
 ```
 
 `report/generated/trajectory.tex`:
@@ -350,11 +355,11 @@ x y lab
 
 ```latex
 Applying the patches in order to the baseline commit reproduces the best version:\par\smallskip\qquad\texttt{git am patches/*.patch}\par\smallskip
-{\small\begin{tabularx}{\linewidth}{@{}l l X r r r@{}}
-\toprule Patch & Exp & Change & time & step & total\\\midrule
-\texttt{0001} & \hyperref[exp:2]{E002} & Bucket queue in refinement & 2.181 & 1.179$\times$ & 1.179$\times$\\
+{\small\begin{tabularx}{\linewidth}{@{}l l X r r r r l@{}}
+\toprule Patch & Exp & Change & time & step & total & Files & \multicolumn{1}{l}{Lines changed}\\\midrule
+\texttt{0001} & \hyperref[exp:2]{E002} & Bucket queue in refinement & 2.181 & 1.179$\times$ & 1.179$\times$ & 1 & \makebox[1.5cm][l]{\textcolor{safe!75}{\rule{0.750cm}{1.3ex}}\textcolor{unsafe!70}{\rule{0.750cm}{1.3ex}}\textcolor{ink!10}{\rule{0.000cm}{1.3ex}}}\hspace{0.5em}\makebox[2.4em][r]{2}\\
 \bottomrule\end{tabularx}}
-\par{\small\color{ink!80}\emph{step}: improvement factor over the previous best; \emph{total}: over the baseline.}
+\par{\small\color{ink!80}\emph{step}: improvement factor over the previous best; \emph{total}: over the baseline. \emph{Files}: files touched; \emph{lines changed}: added plus removed lines of the patch, bar on a log scale relative to the largest change of the session (\textcolor{safe}{added}, \textcolor{unsafe}{removed}).}
 ```
 
 `report/generated/experiments.tex`:
@@ -401,7 +406,7 @@ road\_eu & 4.7 & 4.7 & 3.976 & \textcolor{safe}{-15.4\,\%}\\
 \textbf{Verdict.} Confirmed: -15.2\% geometric mean, matching the prediction.
 \par\smallskip\textbf{Reflection.} The queue is no longer the bottleneck; next look at memory layout.
 \end{verdictbox}
-\par\smallskip{\bfseries\color{ink}Code changes}\hfill{\small\color{ink!70}1 file, \textcolor{safe}{+1} \textcolor{unsafe}{-1}}\par
+\par\smallskip{\bfseries\color{ink}Code changes}\hfill{\small\color{ink!70}1 file touched \textperiodcentered\ 2 lines changed (\textcolor{safe}{+1}\,\textcolor{unsafe}{$-$1})\hspace{0.6em}\makebox[1.5cm][l]{\textcolor{safe!75}{\rule{0.750cm}{1.3ex}}\textcolor{unsafe!70}{\rule{0.750cm}{1.3ex}}\textcolor{ink!10}{\rule{0.000cm}{1.3ex}}}}\par
 \lstinputlisting{generated/diffs/002.diff}
 \clearpage
 \subsection*{E003\ \ Cache-aligned node array}\label{exp:3}
@@ -423,7 +428,7 @@ road\_eu & 4.7 & 3.976 & 4.02 & \textcolor{unsafe}{+1.1\,\%}\\
 \textbf{Verdict.} Refuted: +1.0\%, more memory.
 \par\smallskip\textbf{Reflection.} Padding increases the working set more than it saves.
 \end{verdictbox}
-\par\smallskip{\bfseries\color{ink}Code changes}\hfill{\small\color{ink!70}1 file, \textcolor{safe}{+1} \textcolor{unsafe}{-1}}\par
+\par\smallskip{\bfseries\color{ink}Code changes}\hfill{\small\color{ink!70}1 file touched \textperiodcentered\ 2 lines changed (\textcolor{safe}{+1}\,\textcolor{unsafe}{$-$1})\hspace{0.6em}\makebox[1.5cm][l]{\textcolor{safe!75}{\rule{0.750cm}{1.3ex}}\textcolor{unsafe!70}{\rule{0.750cm}{1.3ex}}\textcolor{ink!10}{\rule{0.000cm}{1.3ex}}}}\par
 \lstinputlisting{generated/diffs/003.diff}
 ```
 

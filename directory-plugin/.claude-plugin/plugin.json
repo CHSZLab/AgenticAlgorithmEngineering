@@ -1,7 +1,7 @@
 {
   "name": "agentic-algorithm-engineering",
   "displayName": "Agentic Algorithm Engineering",
-  "version": "1.12.2",
+  "version": "1.13.0",
   "description": "Agentic Algorithm Engineering: autonomous performance tuning through falsifiable hypotheses, benchmarks, numbered patches, and a PDF report.",
   "author": {
     "name": "Christian Schulz"

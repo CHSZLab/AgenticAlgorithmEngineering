@@ -105,6 +105,9 @@ def load(report_dir):
         meas = m.get("measurements") or []
         if m.get("metric") is None and meas:
             m["metric"] = geomean([r.get("value") for r in meas])
+        patch = d / "change.patch"
+        if patch.exists() and m.get("status") != "baseline":
+            m["stat"] = diffstat(clean_diff(patch.read_text(errors="replace")))
         exps.append(m)
     exps.sort(key=lambda m: m["exp"])
     return s, exps
@@ -169,12 +172,15 @@ def write_summary(s, exps, base, best, out):
         L += [f"{k}: & {tex(v)}\\\\" for k, v in info]
         L.append(r"\end{tabularx}}")
     L.append(r"\subsection*{Contents (one page per hypothesis)}")
-    L.append(r"{\small\begin{tabularx}{\linewidth}{@{}l X l r r@{}}")
-    L.append(r"\toprule Exp & Hypothesis & Status & " + tex(s.metric) + r" & Page\\\midrule")
+    scale = stat_scale(exps)
+    L.append(r"{\small\begin{tabularx}{\linewidth}{@{}l X l r r l r@{}}")
+    L.append(r"\toprule Exp & Hypothesis & Status & " + tex(s.metric) + " & " + STAT_HEAD + r" & Page\\\midrule")
     for m in exps:
-        L.append(f"\\hyperref[exp:{m['exp']}]{{{label(m)}}} & {tex(short_title(m))} & "
-                 f"{BADGE.get(m.get('status'), '')} & {num(m.get('metric'))} & \\pageref{{exp:{m['exp']}}}\\\\")
+        L.append(f"\\hyperref[exp:{m['exp']}]{{{label(m)}}} & {tex(short_title(m, 55))} & "
+                 f"{BADGE.get(m.get('status'), '')} & {num(m.get('metric'))} & {stat_cells(m, scale)} & "
+                 f"\\pageref{{exp:{m['exp']}}}\\\\")
     L.append(r"\bottomrule\end{tabularx}}")
+    L.append(r"\par{\footnotesize\color{ink!80}" + STAT_NOTE + "}")
     out.write_text("\n".join(L) + "\n")
 
 
@@ -241,8 +247,10 @@ def write_accepted(s, exps, base, gen):
     else:
         L.append(r"Applying the patches in order to the baseline commit reproduces the best version:"
                  r"\par\smallskip\qquad\texttt{git am patches/*.patch}\par\smallskip")
-        L.append(r"{\small\begin{tabularx}{\linewidth}{@{}l l X r r r@{}}")
-        L.append(r"\toprule Patch & Exp & Change & " + tex(s.metric) + r" & step & total\\\midrule")
+        scale = stat_scale(exps)
+        L.append(r"{\small\begin{tabularx}{\linewidth}{@{}l l X r r r r l@{}}")
+        L.append(r"\toprule Patch & Exp & Change & " + tex(s.metric) + r" & step & total & " + STAT_HEAD
+                 + r"\\\midrule")
         prev = base
         for i, m in enumerate(kept, 1):
             step = s.gain(prev["metric"], m["metric"]) if prev else None
@@ -251,11 +259,11 @@ def write_accepted(s, exps, base, gen):
             L.append(f"\\texttt{{{esc(pname[:4])}}} & \\hyperref[exp:{m['exp']}]{{{label(m)}}} & "
                      f"{tex(short_title(m, 60))} & {num(m['metric'])} & "
                      f"{'--' if step is None else f'{step:.3f}$\\times$'} & "
-                     f"{'--' if tot is None else f'{tot:.3f}$\\times$'}\\\\")
+                     f"{'--' if tot is None else f'{tot:.3f}$\\times$'} & {stat_cells(m, scale)}\\\\")
             prev = m
         L.append(r"\bottomrule\end{tabularx}}")
         L.append(r"\par{\small\color{ink!80}\emph{step}: improvement factor over the previous best; "
-                 r"\emph{total}: over the baseline.}")
+                 r"\emph{total}: over the baseline. " + STAT_NOTE + "}")
     (gen / "accepted.tex").write_text("\n".join(L) + "\n")
 
 
@@ -267,15 +275,51 @@ def clean_diff(text):
 
 
 def diffstat(diff):
-    files, add, rem = set(), 0, 0
+    files, add, rem, hunk = set(), 0, 0, False
     for ln in diff.splitlines():
         if ln.startswith("diff --git"):
             files.add(ln.split(" b/")[-1])
-        elif ln.startswith("+") and not ln.startswith("+++"):
+            hunk = False
+        elif ln.startswith("@@"):
+            hunk = True
+        elif hunk and ln.startswith("+"):
             add += 1
-        elif ln.startswith("-") and not ln.startswith("---"):
+        elif hunk and ln.startswith("-"):
             rem += 1
     return files, add, rem
+
+
+BAR_WIDTH = 1.5  # cm, length of the diffstat bar of the largest change in the session
+
+
+def stat_bar(m, scale):
+    """Lines changed as a bar on a log scale relative to the largest change (green added, red removed)."""
+    files, add, rem = m["stat"]
+    n = add + rem
+    w = BAR_WIDTH * math.log1p(n) / scale if scale else 0
+    wa, wr = (w * add / n, w * rem / n) if n else (0, 0)
+    bar = (f"\\textcolor{{safe!75}}{{\\rule{{{wa:.3f}cm}}{{1.3ex}}}}"
+           f"\\textcolor{{unsafe!70}}{{\\rule{{{wr:.3f}cm}}{{1.3ex}}}}"
+           f"\\textcolor{{ink!10}}{{\\rule{{{BAR_WIDTH - wa - wr:.3f}cm}}{{1.3ex}}}}")
+    return f"\\makebox[{BAR_WIDTH}cm][l]{{{bar}}}"
+
+
+def stat_cells(m, scale):
+    """Two table cells: files touched, and lines changed with its bar."""
+    if not m.get("stat"):
+        return r"\textcolor{ink!40}{--} & \textcolor{ink!40}{--}"
+    files, add, rem = m["stat"]
+    return f"{len(files)} & {stat_bar(m, scale)}\\hspace{{0.5em}}\\makebox[2.4em][r]{{{add + rem}}}"
+
+
+def stat_scale(exps):
+    return max((math.log1p(m["stat"][1] + m["stat"][2]) for m in exps if m.get("stat")), default=0)
+
+
+STAT_HEAD = r"Files & \multicolumn{1}{l}{Lines changed}"
+STAT_NOTE = (r"\emph{Files}: files touched; \emph{lines changed}: added plus removed lines of the patch, "
+             r"bar on a log scale relative to the largest change of the session "
+             r"(\textcolor{safe}{added}, \textcolor{unsafe}{removed}).")
 
 
 def measurement_table(s, m):
@@ -316,6 +360,7 @@ def write_experiments(s, exps, gen):
     ddir.mkdir(exist_ok=True)
     L = []
     patch_no = 0
+    scale = stat_scale(exps)
     for i, m in enumerate(exps):
         st = m.get("status", "discard")
         if st == "keep":
@@ -354,7 +399,7 @@ def write_experiments(s, exps, gen):
         patch = m["dir"] / "change.patch"
         if patch.exists() and st != "baseline":
             diff = clean_diff(patch.read_text(errors="replace"))
-            files, add, rem = diffstat(diff)
+            files, add, rem = m.get("stat") or diffstat(diff)
             lines = diff.rstrip("\n").split("\n")
             # the diff comes last and is the only part that is truncated, so the page never overflows
             budget = max(DIFF_MIN_LINES, int((PAGE_LINES - used - 4) * DIFF_LINES_PER_TEXT_LINE))
@@ -368,9 +413,12 @@ def write_experiments(s, exps, gen):
                 shown.append(f"... {len(lines) - len(shown)} more lines, see experiments/{m['dir'].name}/change.patch")
             fn = ddir / f"{m['exp']:03d}.diff"
             fn.write_text("\n".join(shown) + "\n")
+            bar = stat_bar(m, scale) if m.get("stat") else ""
             L.append(r"\par\smallskip{\bfseries\color{ink}Code changes}\hfill"
-                     f"{{\\small\\color{{ink!70}}{len(files)} file{'s' if len(files) != 1 else ''}, "
-                     f"\\textcolor{{safe}}{{+{add}}} \\textcolor{{unsafe}}{{-{rem}}}}}\\par")
+                     f"{{\\small\\color{{ink!70}}{len(files)} file{'s' if len(files) != 1 else ''} touched"
+                     f" \\textperiodcentered\\ {add + rem} line{'s' if add + rem != 1 else ''} changed "
+                     f"(\\textcolor{{safe}}{{+{add}}}\\,\\textcolor{{unsafe}}{{$-${rem}}})"
+                     f"\\hspace{{0.6em}}{bar}}}\\par")
             L.append(f"\\lstinputlisting{{generated/diffs/{fn.name}}}")
     (gen / "experiments.tex").write_text("\n".join(L) + "\n")
 
