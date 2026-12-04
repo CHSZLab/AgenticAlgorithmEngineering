@@ -14,12 +14,18 @@ Machine: AMD EPYC Zen 2 (64 cores, 224-entry reorder buffer), shared with other 
 
 ## What Worked
 
-- **Count the instructions per query, not the latency of the chain.** On instances far larger than
-  the L3 the loop is memory bound but limited by how many queries fit in flight:
-  time ~ DRAM latency x (instructions per query) / (reorder-buffer size), and the uops that wait for
-  the seed load fill the schedulers. In a ~27-instruction loop, removing 2 seed-dependent uops (a
-  timing-only experiment) gave 9-12%. Removing a register `mov` gave nothing (eliminated at rename),
-  so count real uops that depend on the long-latency load.
+- **Count the integer register writes and the macro-ops per query, not the latency of the chain.**
+  On instances far larger than the L3 the loop is memory bound but limited by how many queries fit
+  in flight: time ~ DRAM latency / (queries in flight). Dispatch-stall counters (Zen 2:
+  `de_dis_dispatch_token_stalls1.int_phy_reg_file_token_stall` vs
+  `de_dis_dispatch_token_stalls0.retire_token_stall`) showed what bounds the window: the integer
+  physical register file stalled dispatch in 82% of cycles, the ROB was never full. Every
+  instruction in flight that writes a GPR holds a physical register until a later write of the same
+  register retires, independently of whether it depends on the load. In the 26-instruction loop
+  (~16 GPR writes + 3 flag-only writes, ~23 macro-ops) both bounds give ~9 queries in flight.
+  Hence: removing 2 instructions that each write a register (a timing-only experiment) gave 9-12%;
+  replacing `mov`+`shl` with `shlx` gave nothing, because the eliminated `mov` frees a ROB slot (not
+  binding) but no physical register (binding).
 - **Constants instead of loaded parameters in the slot computation** (shift amount, scale and
   slice mask as compile-time constants when the structure uses the default parameters, with a
   flag tested once per loop): fewer instructions and fewer live registers; kept, -5% together with
@@ -77,6 +83,19 @@ Machine: AMD EPYC Zen 2 (64 cores, 224-entry reorder buffer), shared with other 
   does not reach; PHOBIC's interleaved coding and Consensus trade query work for space. The
   bucket and slice-start products cannot be merged either (deriving the slice from the bucket
   needs 2-3 uops vs one 2-uop mulx, or a power-of-two ratio that costs +4.7% space).
+- **Offloading the slot arithmetic to vector registers** to relieve the integer register file
+  (inline asm; with intrinsics LLVM scalarized most of it back): integer writes per query 10 -> 6
+  in the structure's part, and the register-file stall vanished, but the ROB became full in 76% of
+  cycles (the domain moves are extra instructions): no gain on the large instance, +15-24% on the
+  small ones (crossing latency, which would also break a latency limit). When two window resources
+  are balanced, only instructions removed *together with* their register write help.
+- **Repairing the first level after the sweep** (prototype on 10^7 keys: move a blocking bucket into
+  a hole, depth 1 or 2, or bump smaller blockers instead): at most -0.32% slow-path keys at +11-33%
+  construction time. Only 60 of 1354 single-key blockers could move into a hole: the holes left by
+  a greedy sweep are not random free slots but the hardest-to-reach ones (every key that could
+  reach them had no compatible seed), and every seed of a bumped bucket was blocked by at least as
+  many keys as it had. A 30-minute simulation on the built structure settled this before any
+  library change.
 - **Field layout / inlining of the dispatch for string keys**: in the string loop all reloads were
   L1 hits on the loop's own stack frame; a static shape fixed by type parameters was blocked by
   the public API and by the serialized types that the tests spell out. Check what the reloads
@@ -112,9 +131,9 @@ Machine: AMD EPYC Zen 2 (64 cores, 224-entry reorder buffer), shared with other 
 ## Experiment Data
 
 Loop query time, geometric mean over 7 instances, 3 runs each: baseline 12.79 ns; start of the
-session 12.89 ns; best kept 12.07 ns (-5.6% vs baseline). 19 experiments: 1 kept, 8 discarded
-after measurement or screening, 7 rejected by analysis (uop counts, space measurements, entropy
-bounds), 3 measurement or profiling only. After the first kept change, no idea that respected the
+session 12.89 ns; best kept 12.07 ns (-5.6% vs baseline). 23 experiments: 1 kept, 9 discarded
+after measurement, screening or prototype, 9 rejected by analysis (uop counts, space measurements,
+entropy bounds, instruction audit), 4 measurement or profiling only. After the first kept change, no idea that respected the
 space and construction limits shortened the per-query work; the remaining cost is the fixed key
 hash, two 64x64 products, the seed load and five dependent uops.
 
