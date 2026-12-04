@@ -15,7 +15,7 @@ The methodology is described in the paper [Agentic Algorithm Engineering: Improv
 **Video (4.5 min):** how AAE works and what it achieved on VieCut and on pseudoflow.
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=WIEPgF-O2vI"><img src="https://img.youtube.com/vi/WIEPgF-O2vI/maxresdefault.jpg" alt="Video: Agentic Algorithm Engineering (YouTube)" width="640"/></a>
+  <a href="https://www.youtube.com/watch?v=WIEPgF-O2vI"><img src="img/video.jpg" alt="Watch the video: Agentic Algorithm Engineering (YouTube)" width="720"/></a>
 </p>
 
 ## Example Results
