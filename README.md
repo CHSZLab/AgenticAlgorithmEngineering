@@ -12,6 +12,12 @@ See [AAE.md](AAE.md) for the full program definition. Besides the optimized code
 
 The methodology is described in the paper [Agentic Algorithm Engineering: Improving Shared-Memory Exact Minimum Cuts](https://arxiv.org/abs/2609.07204) (13th DIMACS Implementation Challenge, to appear), which applies AAE to the shared-memory exact minimum cut solver [VieCut](https://github.com/VieCut/VieCut). See [Citation](#citation) below if you use AAE in your work.
 
+**Video (4.5 min):** how AAE works and what it achieved on VieCut and on pseudoflow.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=WIEPgF-O2vI"><img src="https://img.youtube.com/vi/WIEPgF-O2vI/maxresdefault.jpg" alt="Video: Agentic Algorithm Engineering (YouTube)" width="640"/></a>
+</p>
+
 ## Example Results
 
 AAE sessions on established open-source codes. Every kept change was checked against the original output.
