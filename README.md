@@ -58,6 +58,21 @@ In Claude Code:
 
 The agent first agrees with you on the benchmark, the metric, the correctness checks and the budget, then runs the loop on its own and leaves the accepted patches and a report. For Codex and other agents, see [Installation](#installation).
 
+## Why Not Just `/goal`?
+
+Claude Code's `/goal` sets a condition that Claude checks before it stops; while the condition is not met, it keeps working. It decides **when to stop**, not what counts as progress or what to try next. A session like `/goal make it 2x faster` judges progress within the session, has no noise bar (a lucky run counts), and leaves all edits in one final diff that is very hard to review.
+
+| | `/goal` "2x faster" | AAE |
+|---|---|---|
+| Benchmark and metric | judged in the session | locked during setup |
+| Noise | no noise bar, a lucky run counts | paired runs, noise bar fixed before the run |
+| History | all edits in one final diff | one commit per experiment, discarded changes reverted |
+| Result | one diff to review as a whole | one numbered patch and one report page per kept change |
+
+This matters for how AAE is typically used: let it run on its own, then go through the numbered patches in `patches/` and their report pages one by one, and merge only the changes that fit your code base (for example, take a 3-line change for a 9% gain and skip a 700-line rewrite for 1%). Each patch is a separate commit, so you can apply a subset with `git am`; a patch that builds on one you skipped may need a small rebase. A single `/goal` diff offers no such choice.
+
+`/goal` can still keep an AAE session alive; it does not replace the method.
+
 ## Algorithm Engineering
 
 Algorithm Engineering, as defined by [Sanders (2009)](https://doi.org/10.1007/978-3-642-03456-5_22), is a methodology for algorithmic research built around a cycle of design, analysis, implementation, and experimental evaluation. Unlike traditional algorithmics, which often stops at theoretical analysis, algorithm engineering insists on closing the loop: hypotheses about algorithm performance are tested experimentally on realistic inputs, and the results feed back into improved designs. Central to this process are falsifiable hypotheses, following Popper's scientific method applied to algorithms.
