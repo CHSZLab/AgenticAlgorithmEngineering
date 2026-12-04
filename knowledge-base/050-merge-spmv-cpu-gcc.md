@@ -25,7 +25,9 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
    cache-resident and short-row matrices, so: skip it when the matrix fits in L3 + threads x L2 (non-inclusive L3),
    estimate from a 1/8 sample per chunk, time the first calls (compressed, raw, raw, compressed), keep the faster.
 3. **Runs of consecutive columns with masked AVX-512.** Blocky FEM rows are runs of 6-8 consecutive columns. Storing a
-   run as uint16 gap + uint8 length (about 0.5 B per nonzero) and computing it with two masked 8-lane FMAs on
+   run as int32 start + uint8 length (about 0.6 B per nonzero; a 16-bit relative start excluded every row with one
+   large jump, which a synthetic scattered-block matrix exposed: absolute starts gained 4-6 percent more on web graphs)
+   and computing it with two masked 8-lane FMAs on
    contiguous val and x (bzhi masks; no gather, no data-dependent branch for runs of up to 16) gave another -11 to -15
    percent on those matrices and -5 to -10 percent on web graphs (runs of 4-5). A scalar run loop lost (per-run
    remainder dispatch and mispredicts). Masked loads are not affected by the GDS mitigation, gathers are.
@@ -44,17 +46,30 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
    for meshes, low for social graphs), and the model nnz(1 - L_ball) + n + m < 0.5 nnz L_cur, plus a timed safety net
    (original vs reordered call). Two randomly permuted meshes became 0.59 and 0.73 of their time (-2.4 percent overall);
    nothing else triggered. A first predictor version cost 2-10 ms per matrix and lost 25 percent on a tiny matrix.
-7. **Count uops per nonzero, not bytes, on latency-bound matrices.** An escape-stream gap decode (+4 uops per nonzero)
+7. **Stencil-pattern dictionaries.** Structured-grid matrices repeat a few gap sequences row after row (nlpkkt200:
+   all rows; channel: 92 percent). A per-chunk dictionary of up to 255 patterns (1-byte id per row, gaps read from an
+   L1-resident table, exact memcmp check) cut index bytes from 2.2 to 0.2-0.4 per nonzero: -12 and -9 percent on those
+   matrices. It must be built lazily and gated by a nonzero-weighted sample, or its preparation cost on irregular and
+   web matrices outweighs the gain.
+8. **Binned short rows.** Grouping each chunk's rows by length (fixed-trip unrolled loops per class) removes the
+   row-exit mispredicts of short IRREGULAR rows (road networks -8 percent); uniform short rows (no mispredicts) and
+   random-x matrices do not gain. Separate out-of-line functions per class, and an empty asm on the row index to keep
+   g++ from vectorizing across rows with emulated gathers.
+9. **Order the trials by expected payoff and encode lazily.** Fixed per-matrix costs (preparation plus exploration calls
+   in slower modes) were 3-5 percent of 100 calls on 1-5 ms matrices; trying runs first where they halve the index
+   bytes and encoding each format only when it is about to be tried gave -0.8 percent overall.
+10. **Count uops per nonzero, not bytes, on latency-bound matrices.** An escape-stream gap decode (+4 uops per nonzero)
    cost 20 percent on short rows; a branch-free flat row loop (row-end bitmap, ~13 uops per nonzero) was 1.2-2x slower
    than the branchy loop despite removing 0.5-0.9 mispredicts per row: fewer nonzeros in the ROB means fewer gathers in
    flight.
-8. **Pin the hot-loop code layout (JCC erratum).** On Skylake/Cascade Lake with the JCC-erratum microcode, a loop
+11. **Pin the hot-loop code layout (JCC erratum).** On Skylake/Cascade Lake with the JCC-erratum microcode, a loop
    branch that crosses or ends on a 32-byte boundary is not served from the uop cache: identical instructions ran 6-10
    percent slower on small matrices after unrelated code changes. Hot loops in out-of-line 64-byte-aligned functions
    with an entry padding chosen by an objdump check keep the layout stable across experiments.
-9. **Beware the winner's curse when comparing against the stored best.** The best run's own score was about 0.4
+12. **Beware the winner's curse when comparing against the stored best.** The best run's own score was about 0.4
    percent too optimistic (a lucky small matrix); re-measure the best when a candidate is close and check small-matrix
-   families head-to-head in one process.
+   families head-to-head in one process. Real gains of 0.3-0.5 percent each (below single-run resolution) were made
+   measurable by bundling three pre-validated changes on disjoint code paths, declared as a bundle upfront.
 
 ## What Didn't Work
 
@@ -69,13 +84,23 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
   densest social graphs), **huge-page staging or fusing of the reordered path's per-call permutations** (random-line
   bound, not TLB bound), **THP allocation of compression arrays during preparation** (synchronous 2 MB zeroing made
   preparation 2x slower), **parallel carry fix-up** (-0.4 percent, below noise).
-- **Small-matrix comparisons across builds** move by up to 12 percent with code layout alone (see 8).
+- **Software prefetch in any form** (x 64 nonzeros ahead: social graphs 2-20 percent slower; page-ahead prefetch of the
+  matrix streams: neutral to +5 percent): outstanding misses are already at the fill-buffer limit and the streamers
+  cover the streams.
+- **Degree-based grouping (DBG) of columns** for social graphs: their crawl orders already carry locality that the
+  grouping destroys (1.02-1.13 slower); only a randomly permuted graph gained.
+- **Propagation blocking** would suit random-x matrices but needs a CSC copy plus an nnz-sized bin buffer (about 1.7
+  matrix copies), beyond a one-extra-copy budget.
+- **Length binning up to 16** for medium rows (Delaunay meshes, 3-15 per row): no gain; their cost is not the branch.
+- **Small-matrix comparisons across builds** move by up to 12 percent with code layout alone (see 11); per-repetition
+  ratios of a 55 us-per-call matrix span 0.76-1.08 even in one process.
 
 ## Experiment Data
 
 Baseline: faithful port, 56.5 percent of read-only STREAM on large matrices (FEM 90, web 85, social 50, shuffled 24).
-After 20 experiments (6 kept): 0.868 of the baseline's time (fem 0.84, mesh 0.78, shuffled 0.79, social 0.89, web 0.91,
-nonsym 0.92, hyperbolic 0.92, road 0.94, small 0.95).
+After 30 experiments (10 kept): 0.844 of the baseline's time (fem 0.80, shuffled 0.79, mesh 0.78, road 0.87, web 0.85,
+social 0.89, hyperbolic 0.91, nonsym 0.92, small 0.94). Robustness check on 7 synthetic structures absent from the
+training set (uniform, band, scattered 8x8 blocks, long rows, power law, tall, wide): no case slower than the baseline.
 
 ## Environment
 
