@@ -98,7 +98,7 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
 ## Experiment Data
 
 Baseline: faithful port, 56.5 percent of read-only STREAM on large matrices (FEM 90, web 85, social 50, shuffled 24).
-After 30 experiments (10 kept): 0.844 of the baseline's time (fem 0.80, shuffled 0.79, mesh 0.78, road 0.87, web 0.85,
+After 30 experiments (10 kept): 0.844 of the baseline's time (fem 0.78, shuffled 0.79, mesh 0.78, road 0.86, web 0.84,
 social 0.89, hyperbolic 0.91, nonsym 0.92, small 0.94). Robustness check on 7 synthetic structures absent from the
 training set (uniform, band, scattered 8x8 blocks, long rows, power law, tall, wide): no case slower than the baseline.
 
