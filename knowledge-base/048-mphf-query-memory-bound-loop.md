@@ -45,6 +45,42 @@ Machine: AMD EPYC Zen 2 (64 cores, 224-entry reorder buffer), shared with other 
 - **Translation instead of rotation within the slice**: same number of dependent uops (an LEA
   cannot add three registers); check the generated code before running anything.
 - **Huge pages for the small secondary arrays**: no measurable effect.
+- **Buying a shorter slot computation with space slack elsewhere** (a larger expected bucket size
+  saves bits/key and was spent only on space so far). Only two encodings remove a seed-dependent
+  uop, and both lose (one 10^7-key instance, 1 thread; current: 4 rotated layouts, 5 uops after
+  the seed load, 1.9453 bits/key, 0.53% keys to further levels, 84 ns/key construction):
+
+  | encoding (uops after the seed load) | bucket size | bits/key | keys to further levels | construction ns/key |
+  |---|---|---|---|---|
+  | 4 rotated layouts (5) | 4.25 | 1.9453 | 0.53% | 84 |
+  | 1 layout, rotation only (3) | 4.25 / 4.5 / 5.0 / 5.5 | 2.061 / 2.000 / 1.954 / 1.976 | 1.8 / 2.3 / 4.1 / 6.6% | 103 / 95 / 88 / 86 |
+  | 64 overlapping layouts, shift by seed mod 64 (4) | 4.25 / 4.4 / 4.5 | 1.958 / 1.944 / 1.945 | 0.65 / 1.2 / 1.7% | 408 / 384 / 379 |
+
+  Every shorter chain multiplies the slow-path keys (each 0.5% of them costs ~13% on the smallest
+  instance) or the construction time (the search tests 64 rotations per word with 4 layouts, only
+  4 with 64). 2/8/16 layouts keep 5 uops. Count uops from the asm and measure space before
+  writing code: all of this was decided without a single benchmark run.
+- **Fewer slow-path keys at equal space**: at a fixed bucket size, space = seeds of the first level
+  (fixed) + a cost per slow-path key, so space is monotone in the slow-path keys, and weights
+  tuned for space already minimize them. Smaller buckets give fewer slow-path keys but more
+  bits/key (4.2: 0.46% keys, +0.8% bits/key). Evicting a small recently placed bucket to place a
+  bumped one cut them by only 0.8% at +4% construction time.
+- **Resolving slow-path keys with one access** (direct positions, or placing the next level's keys
+  straight into the holes of the first): the Elias-Fano remap costs 9.85 bits per remapped key,
+  close to the entropy of the hole positions (log2(e*m/holes) ~ 9.4 bits); direct positions need
+  >= 14.5 bits even with per-block bases, and a hole placement with 8-bit seeds sees on average
+  1.36 candidate holes per key (26% none) but needs > 72% of the keys placed to break even.
+  When a structure is already near its entropy, faster access needs space.
+- **Query paths of other MPHFs**: PtrHash/PTHash pilot hashing (h xor pilot*C, fast reduce) has
+  the same 5 seed-dependent uops (imul, xor, a 2-uop mulx, compare) and needs an average bucket
+  size >= 4.11 just to pay for 8-bit pilots at 1.945 bits/key, which pilot search without slices
+  does not reach; PHOBIC's interleaved coding and Consensus trade query work for space. The
+  bucket and slice-start products cannot be merged either (deriving the slice from the bucket
+  needs 2-3 uops vs one 2-uop mulx, or a power-of-two ratio that costs +4.7% space).
+- **Field layout / inlining of the dispatch for string keys**: in the string loop all reloads were
+  L1 hits on the loop's own stack frame; a static shape fixed by type parameters was blocked by
+  the public API and by the serialized types that the tests spell out. Check what the reloads
+  actually read before reorganizing data.
 
 ## Measurement Lessons (transferable)
 
@@ -61,6 +97,12 @@ Machine: AMD EPYC Zen 2 (64 cores, 224-entry reorder buffer), shared with other 
   foreign load. One slow-level process among 3 runs moves a 7-instance geomean by ~1%, so
   decisions near a fixed threshold are noisy: fix the number of runs in advance, never add runs
   depending on the outcome, and compare per-run rounds to see level switches.
+  Interval hardware counters (perf stat -I over the query phase only) located the cause: the
+  levels correlate only with the L2 hardware prefetcher request rate (0.40 per query in the fast
+  level, 0.44-0.49 at +2 ns, 0.53 at +5 ns) while demand DRAM refills stay equal (1.02 per query);
+  NUMA balancing off and full huge-page coverage did not prevent it. A code change can shift how
+  often a process falls into a slow level (a faster cold path did), so a gain in the fast level
+  alone is not a gain.
 - **Profile in the benchmark's configuration.** A profiling tool that built the structure with 64
   threads got twice the slow-path keys (1.09% vs 0.56%) of the benchmark's 1-thread build, which
   overstated the gain of slow-path optimizations by 2x.
@@ -70,8 +112,11 @@ Machine: AMD EPYC Zen 2 (64 cores, 224-entry reorder buffer), shared with other 
 ## Experiment Data
 
 Loop query time, geometric mean over 7 instances, 3 runs each: baseline 12.79 ns; start of the
-session 12.89 ns; best kept 12.07 ns (-5.6% vs baseline). 10 experiments: 1 kept, 6 discarded
-after measurement or screening, 1 rejected by analysis, 2 measurement-only (start version, clean re-measurement).
+session 12.89 ns; best kept 12.07 ns (-5.6% vs baseline). 19 experiments: 1 kept, 8 discarded
+after measurement or screening, 7 rejected by analysis (uop counts, space measurements, entropy
+bounds), 3 measurement or profiling only. After the first kept change, no idea that respected the
+space and construction limits shortened the per-query work; the remaining cost is the fixed key
+hash, two 64x64 products, the seed load and five dependent uops.
 
 ## Environment
 
