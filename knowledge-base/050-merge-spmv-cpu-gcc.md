@@ -58,15 +58,25 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
 9. **Order the trials by expected payoff and encode lazily.** Fixed per-matrix costs (preparation plus exploration calls
    in slower modes) were 3-5 percent of 100 calls on 1-5 ms matrices; trying runs first where they halve the index
    bytes and encoding each format only when it is about to be tried gave -0.8 percent overall.
-10. **Count uops per nonzero, not bytes, on latency-bound matrices.** An escape-stream gap decode (+4 uops per nonzero)
+10. **Column-sorted row blocks for graphs whose numbering scatters x.** On social graphs x is about the size of the L3
+    and CSR order reads it randomly (orkut: 61 percent of nonzeros miss L2, hit L3): latency, not bandwidth, bounds
+    them. Cutting the rows into blocks of about nnz / (8 threads) nonzeros (at most 32768 rows, y slice in L2) and
+    ordering each block's nonzeros by column bucket (65536 buckets; no sort inside a bucket) turns the x accesses into
+    an ascending, prefetchable stream: orkut, orkut.nonsym and a 1.5-nonzero-per-row mesh 0.53-0.77 of the baseline,
+    -3.5 percent overall. Gate: L_cur > 0.5 and a sampled line reuse of at least 2 inside a block; try it before other
+    formats. Three non-obvious details mattered: build it in place (packed sort words in the value slots, counting
+    scatter straight from the CSR arrays: per-thread radix buffers retained in glibc arenas broke the one-copy memory
+    budget), balance blocks by nonzeros (power-law rows), and decode the 16-bit column steps with a sign-extending
+    load (an unsigned-compare-then-extend form cost 25 percent per call).
+11. **Count uops per nonzero, not bytes, on latency-bound matrices.** An escape-stream gap decode (+4 uops per nonzero)
    cost 20 percent on short rows; a branch-free flat row loop (row-end bitmap, ~13 uops per nonzero) was 1.2-2x slower
    than the branchy loop despite removing 0.5-0.9 mispredicts per row: fewer nonzeros in the ROB means fewer gathers in
    flight.
-11. **Pin the hot-loop code layout (JCC erratum).** On Skylake/Cascade Lake with the JCC-erratum microcode, a loop
+12. **Pin the hot-loop code layout (JCC erratum).** On Skylake/Cascade Lake with the JCC-erratum microcode, a loop
    branch that crosses or ends on a 32-byte boundary is not served from the uop cache: identical instructions ran 6-10
    percent slower on small matrices after unrelated code changes. Hot loops in out-of-line 64-byte-aligned functions
    with an entry padding chosen by an objdump check keep the layout stable across experiments.
-12. **Beware the winner's curse when comparing against the stored best.** The best run's own score was about 0.4
+13. **Beware the winner's curse when comparing against the stored best.** The best run's own score was about 0.4
    percent too optimistic (a lucky small matrix); re-measure the best when a candidate is close and check small-matrix
    families head-to-head in one process. Real gains of 0.3-0.5 percent each (below single-run resolution) were made
    measurable by bundling three pre-validated changes on disjoint code paths, declared as a bundle upfront.
@@ -92,14 +102,21 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
 - **Propagation blocking** would suit random-x matrices but needs a CSC copy plus an nnz-sized bin buffer (about 1.7
   matrix copies), beyond a one-extra-copy budget.
 - **Length binning up to 16** for medium rows (Delaunay meshes, 3-15 per row): no gain; their cost is not the branch.
+- **Two accumulators** in the gap decode (FMA chain not the limit: memory is), **grouping gap rows by format** inside
+  chunks (indirection costs every row more than the mixed-row mispredicts), **two-level scatter** for the column-sorted
+  build with an absolute coarse digit (local blocks overflow one bucket), **128 or 256 chunks per thread** (neutral).
+- **Reordering + column-sorted blocks for randomly permuted social graphs**: -17 percent on that matrix with a trigger
+  based on sampled local clustering (community structure 0.2 vs random graphs 0.0; BFS-ball locality cannot tell them
+  apart, its floor is about 1/degree), but one matrix of 33 was below what two full runs resolve.
 - **Small-matrix comparisons across builds** move by up to 12 percent with code layout alone (see 11); per-repetition
   ratios of a 55 us-per-call matrix span 0.76-1.08 even in one process.
 
 ## Experiment Data
 
 Baseline: faithful port, 56.5 percent of read-only STREAM on large matrices (FEM 90, web 85, social 50, shuffled 24).
-After 30 experiments (10 kept): 0.844 of the baseline's time (fem 0.78, shuffled 0.79, mesh 0.78, road 0.86, web 0.84,
-social 0.89, hyperbolic 0.91, nonsym 0.92, small 0.94). Robustness check on 7 synthetic structures absent from the
+After 40 experiments (12 kept): 0.81 of the baseline's time (social 0.78, fem 0.79, mesh 0.75, shuffled 0.79, nonsym 0.80,
+web 0.85, road 0.86, hyperbolic 0.92, small 0.95). Noise of the adaptive best against itself: 0.25 percent; stored best
+scores were optimistic by up to 0.5 percent (re-measure before close decisions). Robustness check on 7 synthetic structures absent from the
 training set (uniform, band, scattered 8x8 blocks, long rows, power law, tall, wide): no case slower than the baseline.
 
 ## Environment
