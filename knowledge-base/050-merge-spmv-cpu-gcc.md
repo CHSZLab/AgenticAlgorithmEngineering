@@ -68,18 +68,39 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
     scatter straight from the CSR arrays: per-thread radix buffers retained in glibc arenas broke the one-copy memory
     budget), balance blocks by nonzeros (power-law rows), and decode the 16-bit column steps with a sign-extending
     load (an unsigned-compare-then-extend form cost 25 percent per call).
-11. **Count uops per nonzero, not bytes, on latency-bound matrices.** An escape-stream gap decode (+4 uops per nonzero)
+11. **Make the per-call permutations of a reordered path cheap, then fuse them.** With x and y kept in the original
+    numbering, a reordered matrix needs a gather of x and a scatter of y every call; done directly these are random DRAM
+    accesses (16.7M doubles: 18 ms gather + 24 ms scatter of a 62 ms call). A two-pass bucketed permutation (stream the
+    source into L2-sized destination blocks, then write each block) halves them; streaming each fully overwritten block
+    out with non-temporal stores removes the read for ownership (another 6 percent); letting the SpMV write each row
+    straight into the scatter's first-pass buffer (a per-row position array) removes the reordered y round trip
+    (another 10 percent). del24.shuf went from 0.56 to 0.46 of the baseline, LiveJournal.shuf from 0.77 to 0.63.
+12. **Software prefetch pays on dependent random chains, not on SpMV streams.** Preparation code of a reordering
+    (BFS frontier rp[u] -> col -> visited; reordered copy rp[perm[i]] -> col/val -> inverse permutation) is a chain of
+    dependent random loads that out-of-order execution cannot overlap; prefetching each stage a few rows ahead cut BFS
+    by 38 percent and the permuted build by 22 percent. Huge pages for those random lookup tables (inverse permutation,
+    visited flags) cut another 20 percent of the build. (In the SpMV kernels themselves prefetch never helped.)
+13. **Read for ownership is a hidden 8 bytes per row in every fully overwritten output.** Accumulating a block's y
+    slice in an L2 scratch slice and streaming it out with non-temporal stores helped road networks 5 percent, but hurt
+    where the output partly stays in cache; make it a timed trial rather than a gate.
+14. **Count uops per nonzero, not bytes, on latency-bound matrices.** An escape-stream gap decode (+4 uops per nonzero)
    cost 20 percent on short rows; a branch-free flat row loop (row-end bitmap, ~13 uops per nonzero) was 1.2-2x slower
    than the branchy loop despite removing 0.5-0.9 mispredicts per row: fewer nonzeros in the ROB means fewer gathers in
    flight.
-12. **Pin the hot-loop code layout (JCC erratum).** On Skylake/Cascade Lake with the JCC-erratum microcode, a loop
+15. **Pin the hot-loop code layout (JCC erratum).** On Skylake/Cascade Lake with the JCC-erratum microcode, a loop
    branch that crosses or ends on a 32-byte boundary is not served from the uop cache: identical instructions ran 6-10
    percent slower on small matrices after unrelated code changes. Hot loops in out-of-line 64-byte-aligned functions
    with an entry padding chosen by an objdump check keep the layout stable across experiments.
-13. **Beware the winner's curse when comparing against the stored best.** The best run's own score was about 0.4
+16. **Beware the winner's curse when comparing against the stored best.** The best run's own score was about 0.4
    percent too optimistic (a lucky small matrix); re-measure the best when a candidate is close and check small-matrix
    families head-to-head in one process. Real gains of 0.3-0.5 percent each (below single-run resolution) were made
    measurable by bundling three pre-validated changes on disjoint code paths, declared as a bundle upfront.
+17. **Know which side of the comparison drifts.** Between full runs the whole machine drifted by up to 1.5 percent
+   (baseline and candidate both slower, the faster candidate less). A same-run ratio then flatters the candidate, a
+   pooled baseline penalizes it, and a small-matrix outlier can come from the baseline alone (per-rep times showed the
+   candidate stable and the baseline noisy). For changes confined to some code paths, compare only the affected
+   matrices and use the untouched ones as a drift control; keep path-specific code out of the shared hot driver
+   (separate template instantiations), or every matrix becomes "affected".
 
 ## What Didn't Work
 
@@ -94,7 +115,7 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
   densest social graphs), **huge-page staging or fusing of the reordered path's per-call permutations** (random-line
   bound, not TLB bound), **THP allocation of compression arrays during preparation** (synchronous 2 MB zeroing made
   preparation 2x slower), **parallel carry fix-up** (-0.4 percent, below noise).
-- **Software prefetch in any form** (x 64 nonzeros ahead: social graphs 2-20 percent slower; page-ahead prefetch of the
+- **Software prefetch in the SpMV kernels** (x 64 nonzeros ahead: social graphs 2-20 percent slower; page-ahead prefetch of the
   matrix streams: neutral to +5 percent): outstanding misses are already at the fill-buffer limit and the streamers
   cover the streams.
 - **Degree-based grouping (DBG) of columns** for social graphs: their crawl orders already carry locality that the
@@ -108,15 +129,26 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
 - **Reordering + column-sorted blocks for randomly permuted social graphs**: -17 percent on that matrix with a trigger
   based on sampled local clustering (community structure 0.2 vs random graphs 0.0; BFS-ball locality cannot tell them
   apart, its floor is about 1/degree), but one matrix of 33 was below what two full runs resolve.
+- **Larger column-sorted blocks** (rows up to 65536, half as many blocks): the standalone probe gained 8-9 percent on
+  two graphs, integrated it lost elsewhere and flipped a reuse-based gate; **fewer or more column buckets** (2^12-2^18):
+  2^16 balances call time against build time; **direct scatter of values** in the block build (no packed words):
+  faster on most graphs, slower where each entry touches three random lines; **3-byte block index** (15-bit row,
+  9-bit step): 5-13 percent slower per call (extraction work).
+- **Streamed y for row-chunk kernels**, **streamed huge-page x copy** (x about the size of the L3 stays partly cached
+  otherwise), **bitmap visited set in BFS** (atomic contention), **alternative orderings** (Cuthill-McKee, degree)
+  instead of BFS for column-sorted blocks (within a few percent), **8-bit gaps with an escape stream** (decode cost
+  cancels the byte savings), **runs tried whenever no larger than gaps** (short runs decode slower than scalar gaps).
 - **Small-matrix comparisons across builds** move by up to 12 percent with code layout alone (see 11); per-repetition
   ratios of a 55 us-per-call matrix span 0.76-1.08 even in one process.
 
 ## Experiment Data
 
 Baseline: faithful port, 56.5 percent of read-only STREAM on large matrices (FEM 90, web 85, social 50, shuffled 24).
-After 40 experiments (12 kept): 0.81 of the baseline's time (social 0.78, fem 0.79, mesh 0.75, shuffled 0.79, nonsym 0.80,
-web 0.85, road 0.86, hyperbolic 0.92, small 0.95). Noise of the adaptive best against itself: 0.25 percent; stored best
-scores were optimistic by up to 0.5 percent (re-measure before close decisions). Robustness check on 7 synthetic structures absent from the
+After 49 experiments (19 kept): 0.788 of the baseline's time (shuffled 0.62, mesh 0.73, fem 0.78, social 0.77,
+nonsym 0.79, road 0.80, web 0.85, hyperbolic 0.92, small 0.95). Noise of the best against an identical copy in one run:
+0.02 percent (families within 0.14 percent); drift between runs up to 1.5 percent. Open opportunity: the reorder gate
+is now conservative (a randomly permuted road network would gain 21 percent from reordering, but recalibrating the
+gate puts it exactly at the margin). Robustness check on 7 synthetic structures absent from the
 training set (uniform, band, scattered 8x8 blocks, long rows, power law, tall, wide): no case slower than the baseline.
 
 ## Environment
