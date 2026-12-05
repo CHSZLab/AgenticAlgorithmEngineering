@@ -144,8 +144,8 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
 ## Experiment Data
 
 Baseline: faithful port, 56.5 percent of read-only STREAM on large matrices (FEM 90, web 85, social 50, shuffled 24).
-After 49 experiments (19 kept): 0.788 of the baseline's time (shuffled 0.62, mesh 0.73, fem 0.78, social 0.77,
-nonsym 0.79, road 0.80, web 0.85, hyperbolic 0.92, small 0.95). Noise of the best against an identical copy in one run:
+After 49 experiments (19 kept): 0.787 of the baseline's time (two-run means: shuffled 0.64, mesh 0.76, social 0.78,
+fem 0.79, nonsym 0.80, road 0.80, web 0.84, hyperbolic 0.92, small 0.90-0.95). Noise of the best against an identical copy in one run:
 0.02 percent (families within 0.14 percent); drift between runs up to 1.5 percent. Open opportunity: the reorder gate
 is now conservative (a randomly permuted road network would gain 21 percent from reordering, but recalibrating the
 gate puts it exactly at the margin). Robustness check on 7 synthetic structures absent from the
