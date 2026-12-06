@@ -22,6 +22,12 @@ The code was already hand-tuned for engine quirks (shared scratch arrays sized
 to engine growth policies, avoiding Map where possible). Baseline 116.3 ms;
 best after 10 experiments 69.9 ms (about -40%), all output bit-identical.
 
+After experiment 13 the workloads were rebuilt to match responses saved from
+production (see "Make synthetic workloads match production shape" below):
+five workloads from 47 KB to 2.4 MB, 15 engine x workload medians. On that
+benchmark the original code scores 47.5 and the best after 20 experiments
+30.5 (-36%); the first 13 experiments' changes account for 47.5 -> 37.0.
+
 ## What Worked
 
 1. **Cursor hint for monotone lookups into sorted sparse arrays (-17%).**
@@ -62,7 +68,74 @@ best after 10 experiments 69.9 ms (about -40%), all output bit-identical.
    (`out.x === in.x`) is wrong when small results and their inputs share one
    scratch chunk.
 
+6. **Early exit for lookups that cannot hit (-7%, 3 of 3 rounds).** With
+   bursty, mostly empty series, a sparkline walking 90 days mostly asked for
+   days before a series' first point, or asked an empty series. The cursor
+   fast path above fell through to a binary search over an empty range for
+   every such day. Return "absent" directly when the buffer is empty or the
+   cursor sits on the first point and that point is after `x`. Dense
+   synthetic data had hidden this entirely.
+
+7. **Don't make per-node objects into prototypes when the node adds nothing
+   (-5%, then -2.7% and -1.8%; all rounds agreed).** The tree compiler gave
+   every node its own `Object.create(parent)` object for each inherited
+   structure (variable bindings, tags, metric definitions, compiled scope),
+   and each became the prototype of its children's. On a 15k-node tree where
+   only a few hundred nodes declare anything, that is tens of thousands of
+   objects promoted to prototypes. A node that does not own a structure now
+   keeps an empty chained object for reads at the node, but passes the
+   parent's object to its children, so the empty one never becomes a
+   prototype. Where nothing reads through the chain at all, a plain object
+   literal is cheaper still. This is safe only if (a) nothing later adds
+   entries to the skipped object that children must see, or (b) such writes
+   always trigger a recompile, as a merge did here, and the recompile relinks
+   children through the now-owning node.
+
+   Engines disagree on the details, so test all three:
+   - V8 and JavaScriptCore pay for every object first used as a prototype.
+   - SpiderMonkey was fine with thousands of objects created on one shared
+     prototype, but slowed 4-6% when a property was then added to each of
+     them. The first attempt did exactly that and was a 7% V8 win and a
+     Firefox loss. Giving those objects a plain literal instead fixed it.
+   - Shortening scope chains (the compiled-scope pass-through) helped Firefox
+     and WebKit runtime lookups more than V8, whose megamorphic cache already
+     absorbs chain depth.
+
+8. **Compact the wire format, but measure on production-shaped payloads.**
+   - Daily timestamps as runs `[first_day, length, ...]` instead of 13-digit
+     milliseconds: -10% on the dense synthetic set, -2% on production-shaped
+     data, with no fixed per-request cost visible on 47 KB responses. Dense
+     daily series (e.g. sizes sampled every day) gain most (WebKit -19%).
+   - Most of a large tree response was the same two-key marker object
+     repeated on every leaf of every object ever created. Sending each node's
+     list of marker names once per response, as an index into a table of
+     distinct name lists, cut those payloads 69-78%. Load time fell only 2-5%
+     on those workloads, because parse was a small share once the tree shape
+     was realistic. The client must rebuild a fresh object per marker, since
+     later merges write into them.
+   - Both are opt-in request parameters, so pages loaded before a deploy keep
+     getting the old format.
+
 ### Measurement lessons
+
+- **Make synthetic workloads match production shape before optimizing
+  further.** Responses saved from production showed the generator was the
+  wrong shape: production trees held every object ever created, so about 99%
+  of leaves carried no data and series ran in 3-12 day bursts, while the
+  synthetic data put dense series on every leaf. Rebuilding the generator to
+  match node counts, data-node share and run lengths changed which paths
+  mattered: an early-exit that the dense data hid became the best single win,
+  and a wire-format change shrank from -10% to -2%. Compare per-depth node
+  counts, data-node share, run lengths and byte composition, not just total
+  size.
+- **Cover small and large responses.** A 47 KB response next to a 2.4 MB one
+  shows whether a change adds a fixed per-request cost that only pays off on
+  big payloads. With 1 ms timer steps (WebKit under Playwright), time each
+  sample as the mean of enough back-to-back iterations to span 40 ms, sized
+  from warm-up.
+- **Break A/B results down per engine and workload.** The geometric mean hid
+  a consistent 4-6% Firefox regression behind a V8 win, and hid a 2-5% gain
+  on the two workloads a change targeted behind 13 unaffected cells.
 
 - Serve the page over `https://` from `page.route` with COOP/COEP headers so
   Chromium and Firefox are cross-origin isolated and `performance.now()` is
@@ -87,9 +160,9 @@ best after 10 experiments 69.9 ms (about -40%), all output bit-identical.
 
 - **Removing incidental small garbage in the compile pass** (unused path
   arrays, `Object.entries` pairs instead of `Object.keys`, skipping
-  unchanged stores): neutral. Short-lived small arrays are nearly free in all
-  three engines' nurseries. The compile cost lies in the `Object.create` +
-  `Object.assign` copies that prototype inheritance needs.
+  unchanged stores): neutral, measured twice. Short-lived small arrays are
+  nearly free in all three engines' nurseries. The compile cost lay in
+  promoting per-node objects to prototypes (What Worked, 7).
 - **Series-major summation in the bucketed `+`** (walk each input series once
   into a reused per-bucket accumulator instead of bucket-major across all
   series): neutral to slightly worse. Most calls sum one or a few series, where
@@ -133,4 +206,5 @@ getYatX(x) {
 AngularJS-era ES5 interpreter plus TypeScript buffer classes, bundled with bun.
 Playwright 1.57 with Chromium headless shell, Firefox and WebKit on macOS
 (Apple Silicon) under heavy unrelated load (load average 20+). Payloads are
-generated by the real server code against seeded synthetic data.
+generated by the real server code against seeded synthetic data, shaped after
+experiment 13 to match production responses.
