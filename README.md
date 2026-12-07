@@ -46,6 +46,10 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 
 ## What's New
 
+**Version 1.14 (2026-12-07)**
+
+- **Knowledge base:** 13 new entries (041, 042, 045 to 055), from graph partitioning and sorting to MPHFs, SpMV and hypergraph streaming.
+
 **Version 1.13.1 (2026-12-04)**
 
 - **Why not just `/goal`?** New README section on how AAE differs from Claude Code's `/goal`, and on the typical workflow: let AAE run, then merge only the patches that fit.
