@@ -101,6 +101,18 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
    candidate stable and the baseline noisy). For changes confined to some code paths, compare only the affected
    matrices and use the untouched ones as a drift control; keep path-specific code out of the shared hot driver
    (separate template instantiations), or every matrix becomes "affected".
+18. **Small matrices need their own lean driver; test sizes the training set lacks.** Generated matrices of 10k-200k
+   rows (absent from training) were up to 2x slower than the baseline: the chunk-stealing driver's fixed per-call cost
+   (atomics, carry slots, fix-up region) dominates calls of a few microseconds. Where (m + nnz) <= threads x 65536, a
+   lean path (own chunks only for K <= 2 chunks per thread, otherwise stealing with a load check before the
+   fetch_add, serial carry fix-up after the join) brought them to at most 1.11x and made the smallest training matrix
+   12 percent faster. For the other cache-resident matrices, alternating the walk direction on odd calls (each thread
+   starts where it ended, so its last-touched lines are still in L2) gained 1-3 percent.
+19. **A training-score keep rule cannot accept robustness fixes; declare them before the held-out run.** Two
+   generated shapes still lost (tall 2M x 20k with x in L2: 1.17; 80 percent empty rows, whose mean row length over
+   ALL rows looked short: 1.13). Gating column-sorted blocks on x larger than the L2 and measuring row length over
+   non-empty rows fixed both (0.99, 1.00) without changing any training decision; it was merged by the user as a
+   declared experiment before the one held-out evaluation, not chosen after it.
 
 ## What Didn't Work
 
@@ -138,18 +150,29 @@ Noise (baseline vs a copy of itself, interleaved): 0.3 percent on the score.
   otherwise), **bitmap visited set in BFS** (atomic contention), **alternative orderings** (Cuthill-McKee, degree)
   instead of BFS for column-sorted blocks (within a few percent), **8-bit gaps with an escape stream** (decode cost
   cancels the byte savings), **runs tried whenever no larger than gaps** (short runs decode slower than scalar gaps).
+- **Software write-combining** (L1 staging + non-temporal full lines) for the bucketed gather's first pass: at most 2
+  percent on one matrix, slower for 5M elements. **Exact-length bins with 16-bit gaps**: an offline probe promised 12-15
+  percent on structured matrices; implemented as a timed format it gave 1 percent (merge-path chunks already hide the
+  row-exit cost on long rows). Bandwidth-bound gap matrices run at 84-89 GB/s vs 89.5 GB/s for a pure stream of the
+  same arrays: at the roof of their format.
 - **Small-matrix comparisons across builds** move by up to 12 percent with code layout alone (see 11); per-repetition
   ratios of a 55 us-per-call matrix span 0.76-1.08 even in one process.
 
 ## Experiment Data
 
 Baseline: faithful port, 56.5 percent of read-only STREAM on large matrices (FEM 90, web 85, social 50, shuffled 24).
-After 49 experiments (19 kept): 0.787 of the baseline's time (two-run means: shuffled 0.64, mesh 0.76, social 0.78,
-fem 0.79, nonsym 0.80, road 0.80, web 0.84, hyperbolic 0.92, small 0.90-0.95). Noise of the best against an identical copy in one run:
+After 52 experiments (20 kept): 0.782 of the baseline's time (three runs 0.7816-0.7855; shuffled 0.63, mesh 0.75,
+fem 0.78, social 0.78, nonsym 0.79, road 0.80, web 0.84, small 0.89, hyperbolic 0.92); with the declared robustness
+fix (19) 0.783. **Held-out evaluation (17 matrices, run once, all codes interleaved in one process): 0.791 of the
+baseline (1.26x), no matrix slower (0.54-0.995), every call of every matrix correct.** Same run: textbook row-parallel
+CSR 1.28, MKL inspector-executor 1.18, and the CSR5 session's final code (entry 049) 0.99 of the merge-based port;
+against the CSR5 port the merge final is 0.646, the CSR5 final 0.809. Starting from the stronger baseline paid more
+than tuning the weaker one. Noise of the best against an identical copy in one run:
 0.02 percent (families within 0.14 percent); drift between runs up to 1.5 percent. Open opportunity: the reorder gate
 is now conservative (a randomly permuted road network would gain 21 percent from reordering, but recalibrating the
 gate puts it exactly at the margin). Robustness check on 7 synthetic structures absent from the
-training set (uniform, band, scattered 8x8 blocks, long rows, power law, tall, wide): no case slower than the baseline.
+training set (uniform, band, scattered 8x8 blocks, long rows, power law, tall, wide) and generated matrices of 1k-2M
+rows: remaining slowdowns one nonzero per row 1.04-1.09, a skewed 200k-row matrix 1.08.
 
 ## Environment
 
