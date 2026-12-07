@@ -4,7 +4,7 @@
 
 # Agentic Algorithm Engineering
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24537749.svg)](https://doi.org/10.5281/zenodo.24537749)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24537749.svg)](https://doi.org/10.5281/zenodo.24537749) [![Try Agentic Algorithm Engineering on Socialistic](https://socialistic.ai/api/embed/aae-d0a883?lang=en)](https://socialistic.ai/en/skill/aae-d0a883?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=badge)
 
 This repository contains the program definition for **Agentic Algorithm Engineering (AAE)**, a methodology that turns autonomous agents into performance engineers following the Algorithm Engineering cycle: design, analysis, implementation, and experimental evaluation, driven by falsifiable hypotheses.
 
@@ -197,7 +197,7 @@ To update, pull this checkout and install into a new destination, or move the ex
 
 ## Usage
 
-To try AAE before using it on your own code, run the 10-minute [quick-start example](examples/quickstart/): a slow but correct shortest-path program with a benchmark and a correctness check.
+To try AAE before using it on your own code, run the 10-minute [quick-start example](examples/quickstart/) (or [try the AAE quickstart online](https://socialistic.ai/en/skill/aae-d0a883?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=hyperlink) in your browser): a slow but correct shortest-path program with a benchmark and a correctness check.
 
 Agree on the target, benchmark, correctness assertions, and run budget during setup, then let the agent execute the AE cycle within its configured permissions. Codex supports bounded sessions and checkpoints; see [Codex sessions](AAE.md#codex-sessions). An open-ended session runs until interrupted, subject to the host's execution limits. The Claude Code orchestration options below apply to Claude Code only.
 
