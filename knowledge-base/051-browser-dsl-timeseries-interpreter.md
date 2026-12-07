@@ -50,10 +50,16 @@ benchmark the original code scores 47.5 and the best after 20 experiments
    `===` fast path for producers that build equal but distinct objects.
 
 3. **Exact-size output arrays for kernels (-2%) and no counting preflight
-   (-4%).** Results too big for the shared scratch chunk get arrays
-   preallocated to their maximum size (one point per bucket) and are filled by
-   index. A separate pass that counted output points first, just to size the
-   output, cost more than the slack it saved.
+   (-4%), on dense data only.** Results too big for the shared scratch chunk
+   get arrays preallocated to their maximum size (one point per bucket) and
+   are filled by index. A separate pass that counted output points first, just
+   to size the output, cost more than the slack it saved. Replayed on
+   production-shaped data, both reversed: presizing cost 1.3% (one workload
+   5-10% slower in every engine) and dropping the count cost 2.6%, because most
+   sums there cover a handful of points and each one allocated a full-range,
+   mostly empty array. Bounding the size by the inputs' point count as well
+   (each output point needs an input point in its bucket, and the count is
+   free while scanning the inputs) recovered part of it.
 
 4. **Concat for in-order, disjoint segment merges (-5%).** Merging a new date
    segment did copy (`slice`) plus insert or push for every metric. When the
@@ -116,7 +122,37 @@ benchmark the original code scores 47.5 and the best after 20 experiments
    - Both are opt-in request parameters, so pages loaded before a deploy keep
      getting the old format.
 
+9. **Single-entry memo for lookups through shared scope chains (-2.6%, 4 of
+   4 rounds).** Each evaluated object reads its imports by name through a
+   prototype chain of scope objects up to where they were declared, usually
+   near the root. V8 paid heavily for that walk (5-7% of self time on one
+   line); SpiderMonkey and JSC did not. Three variants separated the causes:
+   - Reading from a receiver whose hidden class siblings share, so V8's
+     stub cache could hit, but still walking: no change. The walk is the cost.
+   - A WeakMap-to-Map cache per scope: V8 5-8% faster, but Firefox and WebKit
+     1-3.5% slower from the hash probes. Neutral overall.
+   - Storing the last scope and its lookups on the (never-prototype) array of
+     names, checked by identity: V8 4-10% faster, WebKit 2-3.5%, Firefox flat.
+     Siblings share a scope and load the same names in turn, so the one entry
+     hits. A node that declares one of the names itself must still read its
+     own (an own-property check), and a unit test should pin that case.
+
+10. **`Object.keys` instead of `Object.entries` in per-node compile loops
+    (-1.4%, 6 of 7 rounds).** Neutral on dense synthetic data, but on
+    production-shaped trees (15k nodes, most owning small objects) WebKit ran
+    3-5% faster on every large workload and Chromium 1.6% on the largest. A
+    Chromium heap profile ranked these pair arrays high, yet Chromium gained
+    least; allocation counts from one engine understate what another pays.
+
 ### Measurement lessons
+
+- **Replay earlier experiments when the workload model changes.** After
+  reshaping the benchmark, each earlier commit was rerun against its parent
+  (3 interleaved rounds, current harness). The biggest win held (0.78), a
+  -17% win shrank to -3%, two kept changes turned into 1-3% regressions, one
+  became neutral, and one discarded change looked worth revisiting. That
+  revisit was then rejected on the current code, so a replayed result is a
+  lead, not a verdict: later changes alter what an old one interacts with.
 
 - **Make synthetic workloads match production shape before optimizing
   further.** Responses saved from production showed the generator was the
@@ -159,20 +195,29 @@ benchmark the original code scores 47.5 and the best after 20 experiments
 ## What Didn't Work
 
 - **Removing incidental small garbage in the compile pass** (unused path
-  arrays, `Object.entries` pairs instead of `Object.keys`, skipping
-  unchanged stores): neutral, measured twice. Short-lived small arrays are
-  nearly free in all three engines' nurseries. The compile cost lay in
-  promoting per-node objects to prototypes (What Worked, 7).
+  arrays, skipping unchanged stores): neutral, measured twice. Short-lived
+  small arrays are nearly free in V8's nursery. The compile cost lay in
+  promoting per-node objects to prototypes (What Worked, 7). The
+  `Object.entries` part did pay off later, on production-shaped data and
+  mostly in WebKit (What Worked, 10).
+- **`Object.setPrototypeOf` instead of copying into `Object.create(parent)`**:
+  about -1% before the pass-through change (What Worked, 7), then +6.5% in
+  Chromium on the largest workload after it. Fewer copies remained to save,
+  and V8's penalty for objects with a mutated prototype stayed.
+- **Packed `[]` instead of `new Array(n)` for kernel outputs** (to avoid holey
+  arrays): neutral. Regrowth cost what the hole checks saved.
+- **Replacing a four-slot callback array with object fields**: Chromium 2.5%
+  slower on the largest workload in every round; the wider object cost more
+  than the short-lived array.
 - **Series-major summation in the bucketed `+`** (walk each input series once
   into a reused per-bucket accumulator instead of bucket-major across all
   series): neutral to slightly worse. Most calls sum one or a few series, where
   the bucket-major loop is already tight, and the accumulator adds a zero-fill
   and a scan per call. The per-bucket addition order was kept, so output stayed
   bit-identical.
-- **Memoizing dynamic-key lookups through deep prototype-chained scopes**
-  (per evaluated object, by metric name): neutral. The profiler line's self
-  time was the call and promise bookkeeping that the memo cannot skip, not the
-  chain walk.
+- **Memoizing dynamic-key lookups through deep prototype-chained scopes per
+  evaluated object**: neutral on dense data, where few names repeat within
+  one object. Sharing the memo across siblings is what worked (What Worked, 9).
 - **Hunting `setTimeout` clamping in async chunking:** counting timers per
   iteration (3-5) ruled it out before spending an experiment.
 
