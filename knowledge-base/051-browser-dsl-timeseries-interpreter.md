@@ -25,8 +25,9 @@ best after 10 experiments 69.9 ms (about -40%), all output bit-identical.
 After experiment 13 the workloads were rebuilt to match responses saved from
 production (see "Make synthetic workloads match production shape" below):
 five workloads from 47 KB to 2.4 MB, 15 engine x workload medians. On that
-benchmark the original code scores 47.5 and the best after 20 experiments
-30.5 (-36%); the first 13 experiments' changes account for 47.5 -> 37.0.
+benchmark the original code scores 47.2 and the best after 33 experiments
+28.2 (-40%, 3 interleaved rounds, all 15 engine x workload medians faster);
+the first 13 experiments' changes account for 47.5 -> 37.0.
 
 ## What Worked
 
@@ -144,6 +145,24 @@ benchmark the original code scores 47.5 and the best after 20 experiments
     Chromium heap profile ranked these pair arrays high, yet Chromium gained
     least; allocation counts from one engine understate what another pays.
 
+11. **Skip promise bookkeeping when every dependency is already in hand
+    (-3%, 4 of 4 rounds).** Most imports read a metric that needs no imports
+    of its own from objects already loaded, so every per-object load called
+    back before returning, yet each still built a promise, a callback array, a
+    results array and a waiting count. A readiness check over the queried
+    objects, then a direct collection loop that ends in the same cache entry
+    and callback, cut the largest fan-in workload by 6% (V8) to 21%
+    (SpiderMonkey). The gain landed where each object imports from many at
+    once, not where the profile's top import frames were.
+
+12. **One frozen shared default for placeholder definitions (-3.5% on the
+    largest trees in V8, others flat).** Decoding built about 30,000 identical
+    empty definitions per response that the compiler copied straight away.
+    Sharing one object is safe only if nothing writes into it: the compiler
+    already copied before writing, and the one merge path now copies the shared
+    default before merging into it. Freezing it turns a missed write into an
+    exception that a unit test catches, instead of corruption on every node.
+
 ### Measurement lessons
 
 - **Replay earlier experiments when the workload model changes.** After
@@ -218,6 +237,15 @@ benchmark the original code scores 47.5 and the best after 20 experiments
 - **Memoizing dynamic-key lookups through deep prototype-chained scopes per
   evaluated object**: neutral on dense data, where few names repeat within
   one object. Sharing the memo across siblings is what worked (What Worked, 9).
+- **A per-reference memo for dynamic name lookups** (the import memo's idea
+  applied to every dynamic reference): flat in V8. Each reference misses its
+  per-object cache only once per object, so the walks removed were a fraction
+  of the import lookups, and the profile line was mostly the cache probe.
+- **Trusting one full-suite A/B for a single workload's regression:** a +11%
+  in one engine and workload, 3 of 4 rounds, vanished (+1% at most) when that
+  workload ran alone in 5 interleaved pairs. It tracked running after the
+  heaviest workload, not the change. Recheck an isolated regression in
+  isolation before acting on it.
 - **Hunting `setTimeout` clamping in async chunking:** counting timers per
   iteration (3-5) ruled it out before spending an experiment.
 
