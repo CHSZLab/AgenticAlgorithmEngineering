@@ -7,7 +7,7 @@ in its fixed-iteration mode, where the number of rounds and local search iterati
 output must stay byte-identical (same weight and same solution file per seed). The work is 16 concurrent
 iterated local searches (perturb, greedy repair with a shuffled queue, 2-1 swaps, alternating augmenting
 paths), each on the full graph and on a "D-core" subgraph, one search per thread at 16 threads.
-Result after 20 experiments: 2.12x geometric mean (dense inputs 3.2-3.3x, sparse 1.4-1.8x), identical output.
+Result after 30 experiments: 2.15x geometric mean (dense inputs 3.2-3.3x, sparse 1.5-1.8x), identical output.
 Inputs: conflict graphs from vehicle routing, 10k to 164k vertices, average degree 20 to 525
 (up to 86 M directed edges). Metric: geometric mean speedup of the search time over 5 instances,
 3 seeds each, plus a check at 4 threads.
@@ -69,6 +69,19 @@ Inputs: conflict graphs from vehicle routing, 10k to 164k vertices, average degr
    2^31 (never wraps because of the same bound as in 2.) lets one 64-bit add of `w + 2^32` update slack
    and tightness; the remove loop becomes one load, compute, store per neighbor. +4% on the memory-bound
    instances (fewer uops per miss, more misses in flight), nothing on cache-resident ones.
+11. **Dispatch on list length between branch-free and branchy code.** Making a neighbor loop branch-free
+   (collect "neighbor is in the solution" bits in a 64-bit register mask, then handle the set bits in
+   order) gained 3% on the sparse input but lost 3% on dense ones, where the long lists predict the
+   branch well. `if (deg <= 64) branch-free else branchy` (both exact) kept the gains everywhere. A
+   variant that appended the IDs to an array with `buf[k] = v; k += bit;` lost 5% on a memory-bound
+   input: the store address depends on the previous iteration's cache-missing load.
+12. **Measure what the visits do before optimizing the visit loop.** Counters showed that 85-99% of
+   queue visits per iteration do nothing. Still, neither a prefetch of the record 16 visits ahead nor a
+   one-branch "idle" test cut from the 8-byte record helped (+3% and +3-4% slower): the out-of-order core
+   already overlaps those loads, and the costs are in the rarer working visits.
+13. **Use precise branch-miss sampling** (`perf record -e br_misp_retired.all_branches:pp`) rather than
+   `branch-misses`: the imprecise event skids to the next instruction and made a 32-bit `div` look hot.
+   Replacing that `div` with per-vertex reciprocals made every instance 1-5% slower.
 
 ## What Didn't Work
 
@@ -84,6 +97,10 @@ Inputs: conflict graphs from vehicle routing, 10k to 164k vertices, average degr
 - Removing the barrier between the subgraph phase and the next full-graph phase (estimated from
   per-thread phase times before implementing): at most 2%, because the same searches are slow in both
   phases.
+- Outlining (noinline) a function that the hot loop calls on ~4% of iterations to stabilize the
+  caller's code layout: -2% where it runs; the inlined version keeps constants and pointers in registers.
+- A local copy of the RNG seed in the shuffle (the int stores to the list may alias the unsigned seed):
+  neutral; the forwarded store/reload was not the shuffle's limit.
 - Relabeling vertices in BFS order for locality (estimated with a relabeled copy of the input): 0.96 ->
   0.67 cache lines per neighbor, but only 6.6% faster, not worth a second copy of the graph and an ID
   mapping on every external access.
