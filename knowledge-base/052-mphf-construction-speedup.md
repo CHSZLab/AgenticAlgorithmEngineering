@@ -63,6 +63,21 @@ keys), which made screening cheap and the keep decision purely about time.
    unique, so the choice is the same), and accumulating per-layout bit sets in local arrays
    instead of read-modify-write of run-time-length vectors.
 
+9. **Fold index arithmetic into a lookup table** (-4.9%). The innermost cost loop computed, per
+   key and candidate rotation j, `table[(d>>32) + (((x+j) & (n-1)) << t)]`. Laying the table out
+   as one row per possible first-slot distance (about 23) times 2n columns, column y holding the
+   value for y mod n, turns this into `table[key + j]`: load, add, load, add. The table grew from
+   8.6 to 12 KB; only the rows in use are touched. Do this where a loop is really issue-bound
+   (here IPC about 2.8).
+10. **Stop reinitializing per-item buffers** (-1.9%). Clearing and resizing four small `Vec`s
+    per bucket was about 10% of the sweep's instructions in generic code; keeping their length
+    and writing only what is needed removed it.
+11. **Size reserved slack to the number of regions** (peak -3 MB at 10^8 keys, -10 MB at 10^9).
+    With huge pages, reserved-but-never-written slack inside buffers becomes resident ("pages
+    never written cost nothing" stops being true). Bounding the slack of each of R regions by
+    sqrt(2 ln(R/E)) standard deviations (E = 1 expected overflowing region; overflows go to a
+    slow path that keeps the order) instead of a fixed 6 sd gave the headroom back without cost.
+
 ## What Didn't Work
 
 - **Loop fission of hash and scatter** (blocks of 64 signatures into a stack buffer, then
@@ -87,7 +102,36 @@ keys), which made screening cheap and the keep decision purely about time.
   a whole part no longer fit L2 while the two-level scheme counts inside cache-sized subparts.
 - **Software write-combining with non-temporal stores** for a 256-stream scatter: neutral on u64,
   +6.8% on strings; the single-thread phase is not bandwidth-bound.
-- Software prefetch was not tried for the sweep: its working set is cache-resident.
+- Software prefetch was not tried for the sweep: its working set is cache-resident. Prefetching
+  string keys in the hash loop was +2.4%: the harness keeps the strings contiguous in key order,
+  so the hardware prefetcher already streams them.
+- **Removing instructions that overlap with other work**: row-major used-slot words so a ring is
+  one 128-bit load (-15 uops/key, under 1%), a tournament tree instead of a 16-leaf reduction
+  (+0.5%; the reduction runs off the critical path), caching first slots for the placement step
+  (neutral; it moves work into the loop over all layouts). Count instructions only in loops that
+  are issue-bound.
+- **Vectorizing a small array that scalar code just wrote** (max of 16 i64 with AVX2): +8%,
+  256-bit loads of values still in the store buffer fail store-to-load forwarding.
+- **A kept speedup lost to a memory limit reached earlier**: peak memory at 10^8 keys sat at
+  +2.0% vs base since the huge-pages change, so page-granular noise decided the verdict of a
+  later, memory-neutral change. Track the headroom of every limit after each keep.
+- **Small wins below the keep threshold**: masking a provably in-range index instead of checking
+  it made the code shorter and -0.86% faster, which missed a >1% rule; screens on 5 of 7 instances
+  overestimated it (-1.2%).
+
+## Measurement Pitfalls
+
+- **Screening bias from the build path.** A/B screens built the candidate in the repository and
+  the reference in a worktree under /tmp. The same code built in both places differed by
+  0.4-0.7%, consistently against the repository build: the source paths end up in the binary
+  and shift the code. With paths of equal length (/tmp/mphf_best vs /tmp/mphf_cand) the control
+  reads within 0.1%. Always run an identical-code control before trusting sub-1% screens.
+- **Allocator state in repeated builds.** The harness takes the peak of 3 builds in one
+  process. After the first build frees its large buffers, glibc raises its dynamic mmap
+  threshold, so 1-22 MB buffers of later builds come from a malloc arena, where `calloc` clears
+  them at once and freed memory stays resident: +12.5 MB peak in builds 2-3 only, triggered by an
+  unrelated change. Diagnosed with an LD_PRELOAD shim logging large allocations with VmRSS/VmHWM
+  and with `MALLOC_MMAP_THRESHOLD_`; not "fixed", since that would tune for repeated rounds.
 
 ## Experiment Data
 
@@ -109,10 +153,20 @@ keys), which made screening cheap and the keep decision purely about time.
 | 018 | window pop by reduction tree | -1.8% | keep |
 | 019 | candidates two at a time | +3-4% (screen) | discard |
 | 020 | software write-combining, NT stores | +7% str (screen) | discard |
+| 021 | cost table with a row per first-slot distance | -4.9% | keep |
+| 022 | row-major used words, one 128-bit load per ring | -0.3..-1.0% (biased screen) | discard |
+| 023 | tournament tree / vectorized max for the window | +0.5% / +8% (screen) | discard |
+| 024 | search buffers keep their length | -1.9%, peak limit +65 kB | discard |
+| 025 | 024 + region slack bounded by expected overflows | -1.7%, peak -1.7% | keep |
+| 026 | placement reuses cached first slots | neutral (screen) | discard |
+| 027 | prefetch of key data | +2.4% str (screen) | discard |
+| 028 | rank pass in blocks with redo | -0.2% (screen), complexity | discard |
+| 029 | mask instead of range check | -0.86% (needs >1%) | discard |
 
 Baseline to best after 10 experiments: build_t1 x0.811 (geomean of 7 instances), 64-thread build
 x0.90. After 20 experiments: build_t1 x0.659, 64-thread build x0.659; queries and bits/key
-unchanged, peak memory +2% (single thread).
+unchanged, peak memory +2% (single thread). After 29 experiments: build_t1 x0.616, 64-thread
+build x0.624, peak memory +0.5% (single thread), +4.5% (64 threads).
 
 ## Environment
 
