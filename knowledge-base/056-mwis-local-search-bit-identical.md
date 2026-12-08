@@ -7,6 +7,7 @@ in its fixed-iteration mode, where the number of rounds and local search iterati
 output must stay byte-identical (same weight and same solution file per seed). The work is 16 concurrent
 iterated local searches (perturb, greedy repair with a shuffled queue, 2-1 swaps, alternating augmenting
 paths), each on the full graph and on a "D-core" subgraph, one search per thread at 16 threads.
+Result after 20 experiments: 2.12x geometric mean (dense inputs 3.2-3.3x, sparse 1.4-1.8x), identical output.
 Inputs: conflict graphs from vehicle routing, 10k to 164k vertices, average degree 20 to 525
 (up to 86 M directed edges). Metric: geometric mean speedup of the search time over 5 instances,
 3 seeds each, plus a check at 4 threads.
@@ -40,6 +41,34 @@ Inputs: conflict graphs from vehicle routing, 10k to 164k vertices, average degr
    is >= 2^32) is exact: +2%.
 5. **Transparent huge pages via madvise** for the edge array and per-search arrays (THP was in madvise
    mode): +1.4%, larger on the big graphs.
+6. **Watch for Intel's JCC erratum when a sparse instance regresses after an unrelated change.** On
+   Cascade Lake, a jump (or macro-fused cmp+jcc) that crosses or ends on a 32-byte boundary disables the
+   decoded-uop cache for that block. Three "MT-only" regressions in this session (-5 to -7%) were the
+   same unchanged inner loop shifted by a few bytes into such a position by edits elsewhere in the big
+   function it was inlined into. Without touching the build flags: move the hot loop into a small
+   `noinline, aligned(64)` function (keep the cheap prefilter inline, outline only the expensive part,
+   or the call overhead eats the gain), then check with a 30-line objdump script that no hot jump crosses
+   a 32-byte boundary. Cross-referencing that list with perf samples found another crossing jump in the
+   hottest loop of the program.
+7. **Branch-free where the branch is unpredictable, not everywhere.** Appending neighbors to the queue
+   unconditionally (`queue[qc] = v; qc += push;` with one spare slot) gained 3.9%, because "already
+   queued" is close to random. The same transformation of a filter that is almost never true was
+   neutral. For a neighborhood scan with an early exit, a fully branch-free scan won 9% on sparse inputs
+   but lost 7% on dense ones; scanning branch-free in chunks of 8 with an exit test after each chunk kept
+   both (+3.3% overall). `perf record -e branch-misses` showed which function caused 62-67% of misses.
+8. **Test the loop-invariant operand of a side-effect-free condition first.** `tightness == 1 && m <
+   LIMIT` mispredicted on every graph where the second operand is constant false; swapping the operands
+   (hoisted invariant) gave +4.6% overall and +11.5% on one instance.
+9. **Exact multiply-based modulo for Fisher-Yates.** `rand % (n - i)` per element: Lemire's fastmod
+   (`((M * a mod 2^64) * d) >> 64`, `M = floor((2^64-1)/d) + 1`, exact for all 32-bit a and d) with M from a
+   table built once per graph and shared read-only by all threads (read sequentially as d decreases):
+   +6-10% on the dense instances. Shortening the RNG's dependency chain (three LCG steps computed directly
+   from the seed with precomputed a^k and c_k, same values) gained another 1.2%, but only after another
+   bottleneck was fixed; the same change was neutral (and discarded) 3 experiments earlier.
+10. **Pack two counters into one word and update both with one add.** Storing the int32 slack biased by
+   2^31 (never wraps because of the same bound as in 2.) lets one 64-bit add of `w + 2^32` update slack
+   and tightness; the remove loop becomes one load, compute, store per neighbor. +4% on the memory-bound
+   instances (fewer uops per miss, more misses in flight), nothing on cache-resident ones.
 
 ## What Didn't Work
 
@@ -49,6 +78,15 @@ Inputs: conflict graphs from vehicle routing, 10k to 164k vertices, average degr
   values): +2% on dense graphs, -5% on a sparse one (code generation), neutral overall.
 - Skipping the modulo of a random gain when the candidate is invalid (the draw still has to happen):
   neutral, most candidates were valid.
+- Incremental "number of path neighbors" counters instead of neighborhood scans in the augmenting-path
+  step: measured first (3 steps per call, 3-6 candidates, 6-12 neighbors each), the bookkeeping would
+  cost as much as the scans, so it was not built.
+- Removing the barrier between the subgraph phase and the next full-graph phase (estimated from
+  per-thread phase times before implementing): at most 2%, because the same searches are slow in both
+  phases.
+- Relabeling vertices in BFS order for locality (estimated with a relabeled copy of the input): 0.96 ->
+  0.67 cache lines per neighbor, but only 6.6% faster, not worth a second copy of the graph and an ID
+  mapping on every external access.
 
 ## Notes on bit-identical output in parallel heuristics
 
