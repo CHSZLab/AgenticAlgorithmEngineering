@@ -78,6 +78,36 @@ keys), which made screening cheap and the keep decision purely about time.
     sqrt(2 ln(R/E)) standard deviations (E = 1 expected overflowing region; overflows go to a
     slow path that keeps the order) instead of a fixed 6 sd gave the headroom back without cost.
 
+12. **Stack small, simple wins** (-2.6% for three changes). A table-driven bit transpose (move
+    4 bits of a row per lookup in a 16-entry table of spread masks instead of one bit at a
+    time), filling buckets backwards from their ends so that the final pass turning ends into
+    beginnings disappears, and masking a provably in-range index instead of checking it. Each was
+    its own commit with its own hypothesis and screen (-1.5..-2.1%, neutral, -0.9%), measured
+    together in one set of full runs. Only changes that do not add complexity qualify.
+13. **Fit the cache with margin, and move per-candidate arithmetic out of the per-key loop**
+    (-1.1% for two changes). Cache-sized subparts of 2^12 instead of 2^13 keys (about 75 instead
+    of 150 KB with their copy and positions, on a 512 KB L2), and taking the cost table from
+    column j once per candidate (a slice `&table[j..]`) so that the rotation is folded into the
+    base address instead of being added to every key's index (11 to 9 instructions per 2 keys).
+14. **Prefetch for ownership in a scatter into many streams** (-1.8%, 64 threads -2.6%). A loop
+    that hashes keys and scatters the signatures into 256 regions ran at IPC 1.15; 40-45% of its
+    cycles were on the instruction right after each store, and hashing more keys ahead was
+    neutral, so the limit was the store buffer: every store that opens a new cache line in one of
+    256 streams misses, and the misses fill the buffer. `_mm_prefetch::<_MM_HINT_ET0>` on the next
+    line of the region after each store (PREFETCHW, a request for ownership; it never faults, so
+    it may point past the end of a region) removed most of the stall: u64 keys -1.8..-3.3%,
+    strings -0.5..-1.6% (their loop is bound by string hashing). The same prefetch in a second,
+    cache-level scatter (up to 512 subpart regions) helped only where many of its streams miss
+    (-1.9% on 10^8 keys, about -0.4% overall) and was not kept.
+
+   **Read vs. write prefetch.** A read prefetch of the *source* data (the key bytes) lost 2.4%:
+   the source is one sequential stream, which the hardware prefetcher already follows. The win
+   came from a write prefetch of the *destinations*: hundreds of concurrent store streams, which
+   no hardware prefetcher tracks, and whose cost shows up as store-buffer stalls (look for the
+   cycles on the instruction after the store, not on the store). Software write-combining
+   with non-temporal stores for the same scatter had been neutral to +6.8% earlier: it adds a
+   buffer pass, while the prefetch adds one instruction and keeps the cache-resident path.
+
 ## What Didn't Work
 
 - **Loop fission of hash and scatter** (blocks of 64 signatures into a stack buffer, then
@@ -119,19 +149,41 @@ keys), which made screening cheap and the keep decision purely about time.
   it made the code shorter and -0.86% faster, which missed a >1% rule; screens on 5 of 7 instances
   overestimated it (-1.2%).
 
+- **Hashing more keys ahead** (8 instead of 4 per block): neutral; the compiler already overlaps
+  the AES rounds of two keys and out-of-order execution covers the rest. Measure the stall
+  before assuming the latency of the hash is the limit.
+- **More cache-level subparts for the largest inputs** (1024 instead of 512 streams): +0.5%; the
+  extra scatter streams cost more than the smaller subparts save.
+- **Unchecked indexing and a branch-on-empty-word in a branch-free candidate loop**: +1..+3% and
+  +3..+4%. Removing the bounds checks changed the loop's code layout for the worse; the branch
+  mispredicts about once per layout per bucket. The write-back of the current word to memory is
+  cheaper than either.
+- **More SIMD in the ring computation**: the loop is already AVX2 with the 4 layouts in the 4
+  64-bit lanes (84 instructions per key, about 24 of them moving the used words between scalar
+  and vector registers because gathers are slow on Zen 2); without wider vectors there is no
+  simple further step.
+
 ## Measurement Pitfalls
 
 - **Screening bias from the build path.** A/B screens built the candidate in the repository and
   the reference in a worktree under /tmp. The same code built in both places differed by
   0.4-0.7%, consistently against the repository build: the source paths end up in the binary
-  and shift the code. With paths of equal length (/tmp/mphf_best vs /tmp/mphf_cand) the control
-  reads within 0.1%. Always run an identical-code control before trusting sub-1% screens.
+  and shift the code. With two worktrees whose paths have equal length the control reads within
+  0.1%. Always run an identical-code control before trusting sub-1% screens.
 - **Allocator state in repeated builds.** The harness takes the peak of 3 builds in one
   process. After the first build frees its large buffers, glibc raises its dynamic mmap
   threshold, so 1-22 MB buffers of later builds come from a malloc arena, where `calloc` clears
   them at once and freed memory stays resident: +12.5 MB peak in builds 2-3 only, triggered by an
   unrelated change. Diagnosed with an LD_PRELOAD shim logging large allocations with VmRSS/VmHWM
   and with `MALLOC_MMAP_THRESHOLD_`; not "fixed", since that would tune for repeated rounds.
+- **Query processes in fast and slow phases.** On the large instances a query process of an
+  unchanged binary and function ran in a fast or a slow mode (e.g. 21.2 or 23.8 ns per query,
+  huge pages complete in both) that persisted for tens of seconds. Three back-to-back processes
+  per instance could all land in the slow mode: a construction-only change with a byte-identical
+  query binary failed the query limit (+2.6% geomean) for this reason alone. The fix in the
+  harness: run all constructions first, then 5 query rounds round-robin over the instances, so
+  that the processes of an instance are minutes apart, and take the minimum. Re-measured
+  unchanged under the new harness, the same change was kept (build -2.6%, queries -0.5%).
 
 ## Experiment Data
 
@@ -162,11 +214,19 @@ keys), which made screening cheap and the keep decision purely about time.
 | 027 | prefetch of key data | +2.4% str (screen) | discard |
 | 028 | rank pass in blocks with redo | -0.2% (screen), complexity | discard |
 | 029 | mask instead of range check | -0.86% (needs >1%) | discard |
+| 030 | stack: table-driven transpose + backward fill + mask | -2.6%, query fail (harness phases) | discard |
+| 031 | 030 re-measured under the spread-out query harness | -2.6% | keep |
+| 032 | stack: 2^12-key subparts + rotation folded into table base | -1.1% | keep |
+| 033 | unchecked / branchy candidate loop | +1..+4% (screen) | discard |
+| 034 | prefetch for ownership in the 256-stream scatter | -1.8% (t64 -2.6%) | keep |
+| 035 | the same prefetch in the 512-subpart scatter | -0.4% (needs >1%) | discard |
 
 Baseline to best after 10 experiments: build_t1 x0.811 (geomean of 7 instances), 64-thread build
 x0.90. After 20 experiments: build_t1 x0.659, 64-thread build x0.659; queries and bits/key
 unchanged, peak memory +2% (single thread). After 29 experiments: build_t1 x0.616, 64-thread
-build x0.624, peak memory +0.5% (single thread), +4.5% (64 threads).
+build x0.624, peak memory +0.5% (single thread), +4.5% (64 threads). After 35 experiments
+(measured with the spread-out query harness): build_t1 x0.582 (87.6 to 51.0 ns/key), 64-thread
+build x0.607, bits/key and queries unchanged, peak memory +0.5% (single thread), +4.9% (64 threads).
 
 ## Environment
 
