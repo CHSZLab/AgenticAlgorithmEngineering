@@ -8,7 +8,7 @@ The layout: groups of 15 one-byte reduced hashes plus an overflow byte (16 B, SS
 
 ## What Worked
 
-After 20 experiments nothing beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
+After 30 experiments nothing inside the rules beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
 
 1. **Profile the phase breakdown first.** Lookups take 85-90% of the time in five of the programs. Per lookup, a hit costs about 27-31 ns and a miss about 8-10 ns on a 126 MB element array. A synthetic floor (two dependent random accesses: metadata in L3, then the element in DRAM) is about 30 ns, so hits already sit at the floor of this layout.
 2. **Build a small analysis tool per hypothesis** that reproduces one phase (hit lookups on the benchmark's map size, inserts with and without `reserve`, the word-count access paths). Compile it against a scratch copy of the library with the change. Most hypotheses died there:
@@ -21,6 +21,10 @@ After 20 experiments nothing beat the noise (±1.6% on the score). What did work
 6. **Check whether a prefetch is control- or data-dependent.** The line-0 prefetch sits behind `if(mask)`, so its address depends only on the hash: the branch predictor issues it speculatively before the metadata arrives. Prefetching the *matched* slot's line instead (data-dependent) is as slow as no prefetch at all (string hits 102 -> 122 ns, uint64 28 -> 40 ns). An unconditional F14-style prefetch before the tag compare adds nothing for hits and doubles miss cost (10 -> 19-21 ns), because it also fires on misses, which the predicted branch skips.
 7. **Explain phase differences with the table's own statistics before blaming the hash.** Reversed-key lookups were 24% slower than consecutive ones. `BOOST_UNORDERED_ENABLE_STATS` showed it is insertion order, not mixing: keys inserted first occupy the low slots (inside the prefetched line, compared first, never overflowed); keys inserted last see 5.7% overflow and high slots.
 8. **Price a rule before asking to relax it.** The user allowed stored hash bits per element as a side study. Three layouts for an extra hash byte per slot all lost: a separate array (+1 cache line per hit: hits +33-89%), 32-byte groups (metadata no longer fits in L3: misses +45-50%), and a header in each group's element block (full run 1.071, all six programs slower; the prefetched line became a demand load). False positives (3-5% of misses with 8-bit tags) are not worth more memory on this machine.
+9. **Check what a memory-model fence costs before counting a store trick.** Non-temporal element stores made reserved inserts 42% faster, but only without a fence. With the `sfence` that publishing the element to other threads requires, they were 2.6-5.9x slower; in rehash with a single fence at the end, growth was 9% slower.
+10. **Test a cache hint on reuse, not only on streaming.** `prefetchnta` for the line-0 prefetch made large uint64 hit loops 10-13% faster (less L2/L3 pollution), but word_count was 29% slower and a 32K-element hot map went from 4 to 18 ns per hit: the line is gone before it is reused. A benchmark of only cold lookups would have accepted it.
+11. **Look for the effect outside the probing code: address translation.** `madvise(MADV_HUGEPAGE)` on the 2 MB-aligned interior of the table buffer (Linux, THP in `madvise` mode, behind an opt-in macro) gave a 5-round score of 0.887 with all six programs faster: inserts -25 to -47%, lookups -5 to -16%, identical results and allocated bytes. It was the largest effect of the session, and it is a deployment choice rather than a probing change.
+12. **Check whether a phase is bimodal before trusting a 5-run median.** One lookup phase took 1.40 or 1.86 s per run, also in A/A runs of the same binary (5 of 30 slow), and the hot loop sat at the same address. Medians over 3-5 runs flipped by chance and could move that program's total by 5%.
 
 ## Experiment Data
 
@@ -46,6 +50,16 @@ After 20 experiments nothing beat the noise (±1.6% on the score). What did work
 | 018 | side study: extra hash byte as element-block header | full run 1.071, all programs slower |
 | 019 | prefault table memory (MADV_POPULATE_WRITE) | tool: inserts +3% (zeroing dominates, refuted) |
 | 020 | inline string compare instead of libc memcmp | tool: no difference (refuted) |
+| 021 | non-temporal element stores on insert | unfenced -42%, with required sfence 2.6-5.9x slower (refuted) |
+| 022 | non-temporal stores in rehash, one sfence | growth +9% (refuted) |
+| 023 | side study: 64-byte aligned element blocks (+6.7% memory) | uint64 0.999, uint32 1.108 (discard) |
+| 024 | opt-in huge pages (madvise), 3 rounds | 0.893 (opt-in only) |
+| 025 | prefetchnta / prefetcht1 for line 0 | 1.026: uint64 0.900, word_count 1.292 (discard) |
+| 026 | arithmetic tag/overflow instead of lookup tables | tool: neutral (refuted) |
+| 027 | metadata placed before elements | tool: neutral (refuted) |
+| 028 | peeled first probe in find | real programs: neutral |
+| 029 | lookup-phase swing caused by code layout | bimodal per run, not layout (refuted) |
+| 030 | opt-in huge pages, 5 rounds, all test suites | 0.887, all programs faster (opt-in only) |
 
 Other numbers:
 - `-march=native` alone made the unchanged baseline 3-14% faster (uint64 -14%). The phase-1 hit loop had a stack spill feeding `tzcnt` (a store-forwarding round trip) on the metadata-to-element chain; the native build has none.
@@ -59,6 +73,9 @@ Other numbers:
 - Techniques from other tables that the rules allow: interleaving tags and items (F14) would move the metadata out of L3, where misses live; Robin Hood with a dense value array (ankerl, emhash) moves elements on erase; wider AVX2 groups save no probes at probe length 1.00-1.03.
 - Prefaulting new tables: growth costs page zeroing, which any first touch pays.
 - Replacing the libc `memcmp` call for string keys: the samples there are the wait for the key's heap data.
+- Non-temporal stores for inserts or rehash once the required fence is paid.
+- Non-temporal prefetch hints: they help streaming lookups and hurt any reuse.
+- Aligning element blocks to cache lines (costs memory, mixed results), arithmetic instead of table lookups for tags, metadata-first buffer order, a peeled first probe.
 - Treating a steep nop-slope measurement as evidence before checking that the test loop compiles like the real one.
 
 ## Environment
