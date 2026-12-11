@@ -1,0 +1,50 @@
+# Tuning boost::unordered_flat_map (Boost 1.92) on its own benchmarks: finding the memory floor before changing code
+
+## Problem
+
+Make `boost::unordered_flat_map` (the open-addressing "FOA" core in `boost/unordered/detail/foa/`) faster on the six programs in `libs/unordered/benchmark` (uint64, uint32, string, string_view, uuid, word_count over enwik9). Only `boost/unordered/` may change. Key sets, `boost::hash`, maximum load factor 0.875, memory per element, iterator and exception guarantees and the complexity guarantees stay fixed. The score is the geometric mean of total time (candidate/baseline) over the six programs, with the median of at least 5 alternating runs per program on one pinned core. Phase 1 used `-O3` with no `-march`; phase 2 added `-march=native` (Zen 2), with ISA-specific code allowed only behind compile-time checks.
+
+The layout: groups of 15 one-byte reduced hashes plus an overflow byte (16 B, SSE2 match), a separate element array, quadratic probing over groups, mulx mixing for non-avalanching hashes, insertion into the lowest free slot of a group, and a software prefetch of the first cache line of the group's elements as soon as the metadata shows a match.
+
+## What Worked
+
+After 10 experiments nothing beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
+
+1. **Profile the phase breakdown first.** Lookups take 85-90% of the time in five of the programs. Per lookup, a hit costs about 27-31 ns and a miss about 8-10 ns on a 126 MB element array. A synthetic floor (two dependent random accesses: metadata in L3, then the element in DRAM) is about 30 ns, so hits already sit at the floor of this layout.
+2. **Build a small analysis tool per hypothesis** that reproduces one phase (hit lookups on the benchmark's map size, inserts with and without `reserve`, the word-count access paths). Compile it against a scratch copy of the library with the change. Most hypotheses died there:
+   - Instruction cuts on the hit path (AVX `vbroadcastss` instead of `vmovd`+`vpshufd`, a fused mask test): neutral or worse.
+   - A write prefetch (`prefetchw`) of the insertion slot: no change, because Zen 2 already starts the RFO when the store executes.
+   - `operator[]`/`try_emplace` vs `find` on hits: identical cost.
+3. **Put the measured loop in a `noinline` function, as the benchmark does.** With the loop inlined into `main`, adding nops cost 0.4-0.5 ns each, which suggested an out-of-order window bottleneck. In a `noinline` function, as in the real benchmark, 4 nops cost about 1-2% (0.3-0.6 ns). The steep slope was a codegen artefact (spills, reloads of the map fields), not hardware behaviour.
+4. **Value the existing prefetch before replacing it.** Removing the line-0 element prefetch makes hits 30% slower (29 -> 38 ns): it starts in parallel with the metadata miss, and it also warms the TLB for the element page. Moving it to the first full line (more slots per line on paper) was 4% slower. Prefetching half the group or a hash-derived "preferred slot" was worse in the full benchmark. Packing elements into the lowest slots plus the line-0 prefetch (with the L2 adjacent-line prefetcher fetching 128 B pairs) already covers most hits.
+5. **Attribute the remaining cost to its owner.** For uuid keys, the user hash (two `hash_combine` rounds) costs about 20 of 51 ns per hit; a cheap avalanching hash gives 36-39 ns. word_count runs at about one branch miss per operation from variable-length hashing and libc `memcmp`. Transparent huge pages (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, THP in `madvise` mode) give -7% to -20% on unchanged binaries. All of these lie outside the table code.
+
+## Experiment Data
+
+| exp | hypothesis | outcome |
+|-----|------------|---------|
+| 001 | baseline | 1.000 |
+| 002 | prefetch the first half of the group's elements (ARM rule) on x86 | 1.020, word_count +5.8% (discard) |
+| 003 | insert at a hash-derived preferred slot and prefetch that line | 1.039, uint64 +13.8%, even lookups +11-20% (discard) |
+| 004 | software-pipelined rehash | tool: 370 vs 370 ms (refuted) |
+| 005 | fewer hit-path instructions (AVX broadcast, fused mask test) | tool: neutral (refuted) |
+| 006 | prefetch the first full element line | tool: +1.3 ns per hit (refuted) |
+| 007 | try_emplace overhead in word count | tool: same cost as find (refuted) |
+| 008 | prefetchw of the insertion slot | tool: no change (refuted) |
+| 009 | half-group prefetch for 24-byte elements | tool: uuid -2.3%, uint64 +0.4% (too small) |
+| 010 | instruction cuts on uuid keys | tool: neutral/worse (refuted) |
+
+Other numbers:
+- `-march=native` alone made the unchanged baseline 3-14% faster (uint64 -14%). The phase-1 hit loop had a stack spill feeding `tzcnt` (a store-forwarding round trip) on the metadata-to-element chain; the native build has none.
+- A/A noise on a shared 64-core machine: ±1.6% on the score. Bursts of outside contention slowed 3 of 5 runs of one variant by 6% at the same clock speed (more cycles), so a single suspicious program is re-run before deciding.
+
+## What Didn't Work
+
+- More or different software prefetching on x86 (half group, first full line, a hash-derived slot): it uses memory-level parallelism the core already exploits across independent lookups.
+- Cutting single instructions from a memory-bound hit loop, when measured in the real (`noinline`) context.
+- Pipelining the growth rehash: its cost is first-touch page faults and the kernel zeroing new arrays, not destination misses.
+- Treating a steep nop-slope measurement as evidence before checking that the test loop compiles like the real one.
+
+## Environment
+
+AMD EPYC 7702P (Zen 2), L1d 32 KiB, L2 512 KiB, L3 16 MiB per CCX, GCC 12.2, Linux 6.8 with THP in `madvise` mode, one pinned core (SMT sibling idle), schedutil governor (no root). Boost 1.92.0. Maps of 1.4M-6M elements (49-323 MB).
