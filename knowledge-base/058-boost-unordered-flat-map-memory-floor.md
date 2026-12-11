@@ -8,7 +8,7 @@ The layout: groups of 15 one-byte reduced hashes plus an overflow byte (16 B, SS
 
 ## What Worked
 
-After 10 experiments nothing beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
+After 20 experiments nothing beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
 
 1. **Profile the phase breakdown first.** Lookups take 85-90% of the time in five of the programs. Per lookup, a hit costs about 27-31 ns and a miss about 8-10 ns on a 126 MB element array. A synthetic floor (two dependent random accesses: metadata in L3, then the element in DRAM) is about 30 ns, so hits already sit at the floor of this layout.
 2. **Build a small analysis tool per hypothesis** that reproduces one phase (hit lookups on the benchmark's map size, inserts with and without `reserve`, the word-count access paths). Compile it against a scratch copy of the library with the change. Most hypotheses died there:
@@ -18,6 +18,9 @@ After 10 experiments nothing beat the noise (±1.6% on the score). What did work
 3. **Put the measured loop in a `noinline` function, as the benchmark does.** With the loop inlined into `main`, adding nops cost 0.4-0.5 ns each, which suggested an out-of-order window bottleneck. In a `noinline` function, as in the real benchmark, 4 nops cost about 1-2% (0.3-0.6 ns). The steep slope was a codegen artefact (spills, reloads of the map fields), not hardware behaviour.
 4. **Value the existing prefetch before replacing it.** Removing the line-0 element prefetch makes hits 30% slower (29 -> 38 ns): it starts in parallel with the metadata miss, and it also warms the TLB for the element page. Moving it to the first full line (more slots per line on paper) was 4% slower. Prefetching half the group or a hash-derived "preferred slot" was worse in the full benchmark. Packing elements into the lowest slots plus the line-0 prefetch (with the L2 adjacent-line prefetcher fetching 128 B pairs) already covers most hits.
 5. **Attribute the remaining cost to its owner.** For uuid keys, the user hash (two `hash_combine` rounds) costs about 20 of 51 ns per hit; a cheap avalanching hash gives 36-39 ns. word_count runs at about one branch miss per operation from variable-length hashing and libc `memcmp`. Transparent huge pages (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, THP in `madvise` mode) give -7% to -20% on unchanged binaries. All of these lie outside the table code.
+6. **Check whether a prefetch is control- or data-dependent.** The line-0 prefetch sits behind `if(mask)`, so its address depends only on the hash: the branch predictor issues it speculatively before the metadata arrives. Prefetching the *matched* slot's line instead (data-dependent) is as slow as no prefetch at all (string hits 102 -> 122 ns, uint64 28 -> 40 ns). An unconditional F14-style prefetch before the tag compare adds nothing for hits and doubles miss cost (10 -> 19-21 ns), because it also fires on misses, which the predicted branch skips.
+7. **Explain phase differences with the table's own statistics before blaming the hash.** Reversed-key lookups were 24% slower than consecutive ones. `BOOST_UNORDERED_ENABLE_STATS` showed it is insertion order, not mixing: keys inserted first occupy the low slots (inside the prefetched line, compared first, never overflowed); keys inserted last see 5.7% overflow and high slots.
+8. **Price a rule before asking to relax it.** The user allowed stored hash bits per element as a side study. Three layouts for an extra hash byte per slot all lost: a separate array (+1 cache line per hit: hits +33-89%), 32-byte groups (metadata no longer fits in L3: misses +45-50%), and a header in each group's element block (full run 1.071, all six programs slower; the prefetched line became a demand load). False positives (3-5% of misses with 8-bit tags) are not worth more memory on this machine.
 
 ## Experiment Data
 
@@ -33,6 +36,16 @@ After 10 experiments nothing beat the noise (±1.6% on the score). What did work
 | 008 | prefetchw of the insertion slot | tool: no change (refuted) |
 | 009 | half-group prefetch for 24-byte elements | tool: uuid -2.3%, uint64 +0.4% (too small) |
 | 010 | instruction cuts on uuid keys | tool: neutral/worse (refuted) |
+| 011 | rehash cost of string keys | tool: growth is 1.5% of the program (refuted) |
+| 012 | F14-style element prefetch before the tag compare | tool: hits unchanged, misses x2 (refuted) |
+| 013 | prefetch the matched slot's line | tool: hits +20-32% (refuted) |
+| 014 | rehash cost in word_count (scattered keys) | tool: growing map 5% faster than reserved (refuted) |
+| 015 | reversed vs consecutive lookups due to mixing | stats: insertion order, not mixing (refuted) |
+| 016 | side study: extra hash byte per slot, separate array | tool: misses -4%, hits +33-89% |
+| 017 | side study: extra hash byte in 32-byte groups | tool: misses +45-50% |
+| 018 | side study: extra hash byte as element-block header | full run 1.071, all programs slower |
+| 019 | prefault table memory (MADV_POPULATE_WRITE) | tool: inserts +3% (zeroing dominates, refuted) |
+| 020 | inline string compare instead of libc memcmp | tool: no difference (refuted) |
 
 Other numbers:
 - `-march=native` alone made the unchanged baseline 3-14% faster (uint64 -14%). The phase-1 hit loop had a stack spill feeding `tzcnt` (a store-forwarding round trip) on the metadata-to-element chain; the native build has none.
@@ -43,6 +56,9 @@ Other numbers:
 - More or different software prefetching on x86 (half group, first full line, a hash-derived slot): it uses memory-level parallelism the core already exploits across independent lookups.
 - Cutting single instructions from a memory-bound hit loop, when measured in the real (`noinline`) context.
 - Pipelining the growth rehash: its cost is first-touch page faults and the kernel zeroing new arrays, not destination misses.
+- Techniques from other tables that the rules allow: interleaving tags and items (F14) would move the metadata out of L3, where misses live; Robin Hood with a dense value array (ankerl, emhash) moves elements on erase; wider AVX2 groups save no probes at probe length 1.00-1.03.
+- Prefaulting new tables: growth costs page zeroing, which any first touch pays.
+- Replacing the libc `memcmp` call for string keys: the samples there are the wait for the key's heap data.
 - Treating a steep nop-slope measurement as evidence before checking that the test loop compiles like the real one.
 
 ## Environment
