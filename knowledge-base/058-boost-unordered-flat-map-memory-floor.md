@@ -8,7 +8,7 @@ The layout: groups of 15 one-byte reduced hashes plus an overflow byte (16 B, SS
 
 ## What Worked
 
-After 30 experiments nothing inside the rules beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
+After 40 experiments nothing inside the rules beat the noise (±1.6% on the score). What did work was the method: it showed cheaply why, and it rejected most hypotheses within minutes instead of 75-minute benchmark runs.
 
 1. **Profile the phase breakdown first.** Lookups take 85-90% of the time in five of the programs. Per lookup, a hit costs about 27-31 ns and a miss about 8-10 ns on a 126 MB element array. A synthetic floor (two dependent random accesses: metadata in L3, then the element in DRAM) is about 30 ns, so hits already sit at the floor of this layout.
 2. **Build a small analysis tool per hypothesis** that reproduces one phase (hit lookups on the benchmark's map size, inserts with and without `reserve`, the word-count access paths). Compile it against a scratch copy of the library with the change. Most hypotheses died there:
@@ -24,7 +24,10 @@ After 30 experiments nothing inside the rules beat the noise (±1.6% on the scor
 9. **Check what a memory-model fence costs before counting a store trick.** Non-temporal element stores made reserved inserts 42% faster, but only without a fence. With the `sfence` that publishing the element to other threads requires, they were 2.6-5.9x slower; in rehash with a single fence at the end, growth was 9% slower.
 10. **Test a cache hint on reuse, not only on streaming.** `prefetchnta` for the line-0 prefetch made large uint64 hit loops 10-13% faster (less L2/L3 pollution), but word_count was 29% slower and a 32K-element hot map went from 4 to 18 ns per hit: the line is gone before it is reused. A benchmark of only cold lookups would have accepted it.
 11. **Look for the effect outside the probing code: address translation.** `madvise(MADV_HUGEPAGE)` on the 2 MB-aligned interior of the table buffer (Linux, THP in `madvise` mode, behind an opt-in macro) gave a 5-round score of 0.887 with all six programs faster: inserts -25 to -47%, lookups -5 to -16%, identical results and allocated bytes. It was the largest effect of the session, and it is a deployment choice rather than a probing change.
-12. **Check whether a phase is bimodal before trusting a 5-run median.** One lookup phase took 1.40 or 1.86 s per run, also in A/A runs of the same binary (5 of 30 slow), and the hot loop sat at the same address. Medians over 3-5 runs flipped by chance and could move that program's total by 5%.
+13. **Measure which resource limits overlap, not just instruction count.** On Zen 2 the hit loop's dispatch is stalled 89% of cycles because the integer physical register file is full (the ROB only 2%). Padding the loop with integer-register-writing uops costs about 1 ns per uop per hit (+3.5%), nops half that. So the number of lookups in flight is set by integer register writes per lookup, not by the instruction count or the ROB.
+14. **A resource model predicts the direction, not the gain of a code change.** Removing integer uops from the library side did not pay: the loop is register-starved, so GCC rematerializes the mulx constant even when written with an explicit operand (and spills instead), and moving the `& 0x7FFF` of the match into the vector domain removed the `and` but changed hits by only -1%. Short-lived uops off the critical path matter less than long-lived ones such as the padding in the model test.
+15. **Split an opt-in gain by data structure before proposing it as a default.** Huge pages on the element array alone give about 0.89 on uint64/string; on the metadata alone (4 of 64 huge pages) 0.95-0.98, within noise on all six programs (0.989). A hash table touches all pages early anyway (a 10%-full table is fully resident), so the usual THP objection of sparse-RSS blow-up hardly applies.
+16. **Check whether a phase is bimodal before trusting a 5-run median.** One lookup phase took 1.40 or 1.86 s per run, also in A/A runs of the same binary (5 of 30 slow), and the hot loop sat at the same address. Medians over 3-5 runs flipped by chance and could move that program's total by 5%.
 
 ## Experiment Data
 
@@ -60,6 +63,16 @@ After 30 experiments nothing inside the rules beat the noise (±1.6% on the scor
 | 028 | peeled first probe in find | real programs: neutral |
 | 029 | lookup-phase swing caused by code layout | bimodal per run, not layout (refuted) |
 | 030 | opt-in huge pages, 5 rounds, all test suites | 0.887, all programs faster (opt-in only) |
+| 031 | address translation share of a lookup | 1.6 page walks per hit, 0.2 per miss; mostly overlapped (analysis) |
+| 032 | insert with one probe pass (remember free group in find) | tool: inserts +1.5% (refuted) |
+| 033 | likely-hint on the tag-match branch | uint64 0.990, word_count 1.016 (refuted) |
+| 034 | opt-in huge pages: elements only / metadata only | 0.89 / 0.95-0.98 on uint64, string |
+| 035 | resident-memory cost of huge pages | +1 MB on a reserved 6M map; filled maps equal |
+| 036 | metadata-only huge pages, six programs | 0.989, within noise |
+| 037 | what limits lookups in flight | integer register file full 89% of hit cycles (analysis) |
+| 038 | mulx with an explicit multiplier operand (BMI2) | constant still rematerialized; neutral (refuted) |
+| 039 | clear the overflow lane with pand instead of and | hits -1%, real programs mixed (refuted) |
+| 040 | end-of-session A/A noise check | 0.997; single programs 0.94-1.03 over 3 rounds |
 
 Other numbers:
 - `-march=native` alone made the unchanged baseline 3-14% faster (uint64 -14%). The phase-1 hit loop had a stack spill feeding `tzcnt` (a store-forwarding round trip) on the metadata-to-element chain; the native build has none.
@@ -74,6 +87,8 @@ Other numbers:
 - Prefaulting new tables: growth costs page zeroing, which any first touch pays.
 - Replacing the libc `memcmp` call for string keys: the samples there are the wait for the key's heap data.
 - Non-temporal stores for inserts or rehash once the required fence is paid.
+- Instruction-level trimming of the hit loop aimed at the integer register file (explicit-operand mulx, vector-domain lane mask, peeled first probe): the compiler's register allocation undoes or hides it.
+- A single-probe insert that remembers the first free group during find: the second probe hits L1 and is cheaper than the extra test in the find loop.
 - Non-temporal prefetch hints: they help streaming lookups and hurt any reuse.
 - Aligning element blocks to cache lines (costs memory, mixed results), arithmetic instead of table lookups for tags, metadata-first buffer order, a peeled first probe.
 - Treating a steep nop-slope measurement as evidence before checking that the test loop compiles like the real one.
