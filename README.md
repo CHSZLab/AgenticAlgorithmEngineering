@@ -51,6 +51,10 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 
 ## What's New
 
+**Version 1.17 (2026-12-13)**
+
+- **Plugin directory edition:** states commands as instructions and names the repository instead of linking it, as the plugin directory requires; it no longer ships its own README. The skill's steps are unchanged.
+
 **Version 1.16 (2026-12-13)**
 
 - **README:** the example report is also shown as an HTML page.
