@@ -46,6 +46,11 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 
 ## What's New
 
+**Version 1.15 (2026-12-13)**
+
+- **HTML report:** `build_report.py` always writes a self-contained `report/report.html` with the same content as the PDF, so sessions without LaTeX still get a complete report. The KaHIP example is also available as [HTML](examples/reports/kahip_kaffpa_speed_report.html).
+- **Plugin directory edition:** ships no icon; the directory takes the icon through its submission page.
+
 **Version 1.14 (2026-12-07)**
 
 - **Knowledge base:** 13 new entries (041, 042, 045 to 055), from graph partitioning and sorting to MPHFs, SpMV and hypergraph streaming.
