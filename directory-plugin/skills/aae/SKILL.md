@@ -58,7 +58,7 @@ When a session starts (for example when this program is invoked as a skill), fir
           │  ╭──────────────────╮  ╭──────────────▼───╮
           └──┤    EXPERIMENT    │◄─┤  IMPLEMENTATION  │
              │  run · measure   │  │   minimal diff   │
-             │  geometric mean  │  │   + git commit   │
+             │  geometric mean  │  │     + commit     │
              ╰──────────────────╯  ╰──────────────────╯
 ```
 
@@ -77,7 +77,7 @@ The agent then runs an autonomous loop, applying the AE cycle to systematically 
 To set up a new tuning session, work with the user to:
 
 1. **Agree on a run tag**: propose a tag based on today's date (e.g. `mar21`). The branch `aae/<tag>` must not already exist.
-2. **Create the branch**: `git checkout -b aae/<tag>` from current main/master.
+2. **Create the branch**: a new branch `aae/<tag>` from current main/master.
 3. **Read the in-scope files**: Understand the full context:
    - The **target file(s)** the agent may modify.
    - The **benchmark harness** (read-only) that defines the metric and evaluation procedure.
@@ -167,10 +167,7 @@ Run the benchmark and collect results:
 - Extract the key metric(s) from the log.
 - If the run crashes, diagnose from the log tail.
 
-**Parallel runs**: Whenever the benchmark involves multiple inputs, seeds, or configurations, prefer GNU `parallel` to run them concurrently. This dramatically reduces wall-clock time per iteration and should be the default approach unless runs compete for shared resources (e.g. a single GPU). Example:
-```bash
-parallel --jobs 4 --results run_results/ './bench.sh --input {} > logs/run_{}.log 2>&1' ::: input1 input2 input3 input4
-```
+**Parallel runs**: Whenever the benchmark involves multiple inputs, seeds, or configurations, prefer GNU `parallel` to run them concurrently. This dramatically reduces wall-clock time per iteration and should be the default approach unless runs compete for shared resources (e.g. a single GPU). Give every run its own log file.
 Only parallelize when runs are independent and the system has sufficient resources (CPU cores, memory, GPU slots) to avoid contention that would distort measurements.
 
 **Aggregation**: When an experiment produces multiple measurements (e.g. across inputs or seeds), use the **geometric mean** as the default summary statistic. The geometric mean is appropriate for ratios and multiplicative quantities like speedups or normalized scores, and is less sensitive to outliers than the arithmetic mean. Compute it as:
@@ -193,11 +190,7 @@ Apply the **simplicity criterion** when evaluating:
 
 ## Output Format
 
-The benchmark should print a summary with at least the primary metric. The agent extracts key values via grep. Example:
-
-```
-grep "^primary_metric:" run.log
-```
+The benchmark should print a summary with at least the primary metric. The agent extracts key values by searching the log for lines such as `primary_metric: 0.9979`.
 
 ## Logging Results
 
@@ -223,21 +216,11 @@ c3d4e5f	1.005000	44.0	discard	GeLU activation will improve gradient flow in earl
 d4e5f6g	0.000000	0.0	crash	doubling model width will improve capacity (OOM)
 ```
 
-Note: do not commit `results.tsv`, `patches/`, or `report/`; leave them untracked. Add all three to `.git/info/exclude` during setup, so that `git reset --hard` to the previous best never touches them.
+Note: do not commit `results.tsv`, `patches/`, or `report/`; leave them untracked. Add all three to `.git/info/exclude` during setup, so that a hard reset to the previous best never touches them.
 
 ## Patches
 
-Every accepted change is kept as a numbered patch in `patches/`, created during setup. Patches are numbered in order of acceptance (`0001`, `0002`, ...), not by experiment number; the baseline gets no patch. Right after a change is kept:
-
-```bash
-git format-patch -1 HEAD --stdout > patches/$(printf '%04d' $N)-<short-slug>.patch
-```
-
-where `N` is the number of accepted changes so far and `<short-slug>` names the change in a few words (e.g. `0003-bucket-queue-refinement.patch`). The commit message of a kept commit states the hypothesis, so each patch is self-describing. Applying all patches in order to the baseline commit reproduces the current best version:
-
-```bash
-git checkout <baseline-commit> && git am patches/*.patch
-```
+Every accepted change is kept as a numbered patch in `patches/`, created during setup. Patches are numbered in order of acceptance (`0001`, `0002`, ...), not by experiment number; the baseline gets no patch. Right after a change is kept, export its commit in mailbox format as `patches/NNNN-<short-slug>.patch`, where `NNNN` is the number of accepted changes so far, padded to four digits, and `<short-slug>` names the change in a few words (e.g. `0003-bucket-queue-refinement.patch`). The commit message of a kept commit states the hypothesis, so each patch is self-describing. Applying all patches in order to the baseline commit reproduces the current best version.
 
 Never renumber or rewrite existing patches. If a later experiment undoes an earlier change, that undoing is itself a new patch.
 
@@ -260,7 +243,7 @@ As a side artifact, the agent maintains a PDF report of the whole session: a tit
 
 **Per experiment.** Experiments are numbered `001`, `002`, ... in the order they are run; the baseline is `001`. Each experiment gets a folder `report/experiments/NNN/` with two files:
 
-- `change.patch`: the code change, saved right after committing and **before** the benchmark runs, because a discarded change disappears with the reset: `git show HEAD > report/experiments/NNN/change.patch`.
+- `change.patch`: the code change, saved right after committing and **before** the benchmark runs, because a discarded change disappears with the reset: the full commit with its diff, as `report/experiments/NNN/change.patch`.
 - `meta.json`: written in two steps. At commit time, record what was predicted; after evaluation, add what happened:
 
 ```json
@@ -277,13 +260,9 @@ As a side artifact, the agent maintains a PDF report of the whole session: a tit
 
 `status` is `baseline`, `keep`, `discard`, or `crash`; `patch` is set only for kept changes. `measurements` holds the per-input values of the primary metric (one entry per input or seed); if `metric` is omitted, use their geometric mean. Text fields are plain text; `` `code` `` is set in typewriter and `$...$` is passed through as math. The report compares every experiment against the baseline and the best result accepted before it, so only this experiment's values need to be recorded.
 
-**Build.** After every experiment (after logging), rewrite the files in `report/generated/` as described in `report-template.md` and compile the report:
+**Build.** After every experiment (after logging), rewrite the files in `report/generated/` as described in `report-template.md` and compile `report/report.tex` to PDF with LaTeX, non-interactively and with its output discarded; a failing build is ignored.
 
-```bash
-(cd report && latexmk -pdf -interaction=nonstopmode report.tex > /dev/null 2>&1) || true
-```
-
-This writes `report/report.pdf`. If `latexmk` is not available, run `pdflatex` twice instead, or keep the sources and tell the user that the PDF could not be built. Rebuilding is cheap and idempotent, so the report is always current when the user interrupts the loop. A failing build must never stop the loop; note it and fix the offending `meta.json` text later. Before handing the report to the user, check `report/report.log` for overfull boxes and look at the PDF.
+This writes `report/report.pdf`. If LaTeX is not available, keep the sources and tell the user that the PDF could not be built. Rebuilding is cheap and idempotent, so the report is always current when the user interrupts the loop. A failing build must never stop the loop; note it and fix the offending `meta.json` text later. Before handing the report to the user, check `report/report.log` for overfull boxes and look at the PDF.
 
 ## The Experiment Loop
 
@@ -297,13 +276,13 @@ LOOP FOREVER (DO NOT STOP EVER):
 2. **Hypothesize**: Formulate a specific, falsifiable hypothesis for the next change.
 3. **Analyze**: Predict the expected outcome and assess whether the experiment is worth running.
 4. **Implement**: Modify the target file(s) according to the hypothesis.
-5. **Commit**: `git commit` the change, with the hypothesis in the commit message. Save the change and the prediction for the report: `git show HEAD > report/experiments/NNN/change.patch` and the first half of `meta.json` (see [Experiment Report](#experiment-report)).
-6. **Experiment**: Run the benchmark: `<run_command> > run.log 2>&1` (redirect everything; do NOT use tee or let output flood your context).
-7. **Measure**: Extract results: `grep "^<metric>:" run.log`
+5. **Commit**: commit the change, with the hypothesis in the commit message. Save the change and the prediction for the report: the commit with its diff as `report/experiments/NNN/change.patch` and the first half of `meta.json` (see [Experiment Report](#experiment-report)).
+6. **Experiment**: Run the benchmark `<run_command>` with all of its output redirected to `run.log` (do NOT use tee or let output flood your context).
+7. **Measure**: Extract results: the line starting with `<metric>:` in `run.log`.
 8. **Evaluate**:
-   - If grep output is empty, the run crashed. Run `tail -n 50 run.log` to read the error. Attempt a fix if trivial; otherwise give up on this hypothesis.
+   - If there is no such line, the run crashed. Read the last 50 lines of `run.log` to find the error. Attempt a fix if trivial; otherwise give up on this hypothesis.
    - If the metric improved: keep the commit, advance the branch, and export it as the next numbered patch in `patches/` (see [Patches](#patches)).
-   - If the metric is equal or worse: `git reset` back to the previous best.
+   - If the metric is equal or worse: reset the branch back to the previous best.
 9. **Log**: Record the result in `results.tsv`.
 10. **Reflect**: What did this result tell you? Update your model. Did it confirm, refute, or refine your hypothesis? Use induction from accumulated results to generate the next hypothesis.
 11. **Report** (mandatory, every experiment): Complete `report/experiments/NNN/meta.json` with status, measurements, verdict, and reflection, then rebuild the report (see [Experiment Report](#experiment-report)).
@@ -333,7 +312,7 @@ The loop runs until the user manually interrupts.
 
 ## Knowledge Base
 
-This methodology is supported by a community-contributed knowledge base of optimization techniques, experiment results, and lessons learned from AAE sessions. It is not bundled with this edition of the skill; it lives in the `knowledge-base/` folder of https://github.com/CHSZLab/AgenticAlgorithmEngineering
+This methodology is supported by a community-contributed knowledge base of optimization techniques, experiment results, and lessons learned from AAE sessions. It is not bundled with this edition of the skill; it lives in the `knowledge-base/` folder of the AAE repository, CHSZLab/AgenticAlgorithmEngineering on GitHub.
 
 If you can read web pages in this session, consult it before or during a tuning session:
 
@@ -353,7 +332,7 @@ If permission was given, contribute every 10 experiments (loop step 12). Each se
 2. **Later contributions** (experiments 020, 030, ...): update the same file with what the last 10 experiments taught (new techniques that worked, dead ends worth recording, updated baseline vs. best numbers).
 3. **Nothing new**: if the last 10 experiments produced no transferable insight, skip the contribution and note that in the report summary.
 
-At the end of the session, tell the user where the entry is and that they can submit it as a pull request to https://github.com/CHSZLab/AgenticAlgorithmEngineering (new file in `knowledge-base/` plus a row in `INDEX.md`). Only share transferable insights, and never include proprietary code, data, or paths from the user's project beyond what the entry needs.
+At the end of the session, tell the user where the entry is and that they can submit it as a pull request to the AAE repository, CHSZLab/AgenticAlgorithmEngineering on GitHub (new file in `knowledge-base/` plus a row in `INDEX.md`). Only share transferable insights, and never include proprietary code, data, or paths from the user's project beyond what the entry needs.
 
 ## Philosophical Foundation
 
