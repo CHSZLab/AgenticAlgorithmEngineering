@@ -2,8 +2,8 @@
 The report is a LaTeX document, `report/report.tex`, that inputs files from `report/generated/`.
 You write both yourself: copy the skeleton below once during setup, and rewrite the generated
 files from `report/session.json` and `report/experiments/NNN/{meta.json,change.patch}` after
-every experiment. Then compile in `report/` with `latexmk -pdf -interaction=nonstopmode report.tex`
-(or run `pdflatex` twice). This edition of AAE contains no report generator program; the
+every experiment. Then compile `report/report.tex` with LaTeX, twice so that references
+resolve. This edition of AAE contains no report generator program; the
 example below shows exactly what each generated file looks like for a session with three
 experiments, so follow its structure and macros.
 
@@ -112,7 +112,7 @@ Rules for the generated files:
 {\large \ReportSubtitle}\par\vspace{4pt}
 {\color{accent}\rule{\linewidth}{1.2pt}}
 \end{center}
-{\renewcommand{\thefootnote}{}\footnotetext{\raggedright\hspace{-1.8em}This report was created using the Agentic Algorithm Engineering skill: \url{https://github.com/CHSZLab/AgenticAlgorithmEngineering}}}
+{\renewcommand{\thefootnote}{}\footnotetext{\raggedright\hspace{-1.8em}This report was created using the Agentic Algorithm Engineering skill.}}
 
 \input{generated/summary.tex}
 
@@ -311,7 +311,7 @@ Date: & 2026-11-21\\
 \addplot[only marks,mark=o,mark size=2.6pt,neutral,line width=0.7pt] table[x=x,y=y] {generated/traj_discard.dat};
 \addlegendentry{discarded}
 \end{axis}\end{tikzpicture}\end{center}
-{\small\color{ink!80}Every tested hypothesis is one point; the step line is the best result accepted so far. Labels P$i$ give the number of the patch in \texttt{patches/} that a kept change produced.}
+{\small\color{ink!80}Every tested hypothesis is one point; the step line is the best result accepted so far. Labels P\textit{i} give the number of the patch in \texttt{patches/} that a kept change produced.}
 \subsection*{Course of the session}
 {\small\begin{tabularx}{\linewidth}{@{}l l X r r@{}}
 \toprule Exp & Status & Hypothesis & time & best\\\midrule
@@ -354,7 +354,7 @@ x y lab
 `report/generated/accepted.tex`:
 
 ```latex
-Applying the patches in order to the baseline commit reproduces the best version:\par\smallskip\qquad\texttt{git am patches/*.patch}\par\smallskip
+Applying the patches in order to the baseline commit reproduces the best version:\par\smallskip\qquad\texttt{patches/*.patch}\par\smallskip
 {\small\begin{tabularx}{\linewidth}{@{}l l X r r r r l@{}}
 \toprule Patch & Exp & Change & time & step & total & Files & \multicolumn{1}{l}{Lines changed}\\\midrule
 \texttt{0001} & \hyperref[exp:2]{E002} & Bucket queue in refinement & 2.181 & 1.179$\times$ & 1.179$\times$ & 1 & \makebox[1.5cm][l]{\textcolor{safe!75}{\rule{0.750cm}{1.3ex}}\textcolor{unsafe!70}{\rule{0.750cm}{1.3ex}}\textcolor{ink!10}{\rule{0.000cm}{1.3ex}}}\hspace{0.5em}\makebox[2.4em][r]{2}\\

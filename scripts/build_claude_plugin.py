@@ -2,8 +2,9 @@
 """Build directory-plugin/, the edition of AAE for Anthropic's plugin directory.
 
 The directory accepts only Markdown, text, JSON, YAML and images from plugins of
-organizations that are not Verified, no symbolic links, and no commands that
-download code. This script derives such an edition from the sources of truth:
+organizations that are not Verified, no symbolic links, and no shell commands,
+variables or web addresses in the plugin's text (only link fields of plugin.json may hold
+addresses). The edition therefore states commands as instructions. This script derives such an edition from the sources of truth:
 
   AAE.md                      -> directory-plugin/skills/aae/SKILL.md (adapted, see EDITS)
   templates/report/*          -> directory-plugin/skills/aae/report-template.md
@@ -47,12 +48,68 @@ PLUGIN_JSON = {
     "keywords": ["performance", "optimization", "algorithm engineering", "benchmarking", "profiling"],
 }
 
+# The directory refuses shell commands, variables and web addresses in a plugin's text, so the
+# edition states these steps as instructions; the agent knows how to carry them out.
+PLAIN_SKILL = [
+    ("│   + git commit   │", "│     + commit     │"),
+    ("**Create the branch**: `git checkout -b aae/<tag>` from current main/master.",
+     "**Create the branch**: a new branch `aae/<tag>` from current main/master."),
+    ("""(e.g. a single GPU). Example:
+```bash
+parallel --jobs 4 --results run_results/ './bench.sh --input {} > logs/run_{}.log 2>&1' ::: input1 input2 input3 input4
+```
+""", "(e.g. a single GPU). Give every run its own log file.\n"),
+    ("""The agent extracts key values via grep. Example:
+
+```
+grep "^primary_metric:" run.log
+```""", "The agent extracts key values by searching the log for lines such as `primary_metric: 0.9979`."),
+    ("so that `git reset --hard` to the previous best never touches them.",
+     "so that a hard reset to the previous best never touches them."),
+    ("""Right after a change is kept:
+
+```bash
+git format-patch -1 HEAD --stdout > patches/$(printf '%04d' $N)-<short-slug>.patch
+```
+
+where `N` is the number of accepted changes so far and""",
+     "Right after a change is kept, export its commit in mailbox format as `patches/NNNN-<short-slug>.patch`, "
+     "where `NNNN` is the number of accepted changes so far, padded to four digits, and"),
+    ("""reproduces the current best version:
+
+```bash
+git checkout <baseline-commit> && git am patches/*.patch
+```
+""", "reproduces the current best version.\n"),
+    ("because a discarded change disappears with the reset: `git show HEAD > report/experiments/NNN/change.patch`.",
+     "because a discarded change disappears with the reset: the full commit with its diff, as "
+     "`report/experiments/NNN/change.patch`."),
+    ("**Commit**: `git commit` the change,", "**Commit**: commit the change,"),
+    ("for the report: `git show HEAD > report/experiments/NNN/change.patch` and",
+     "for the report: the commit with its diff as `report/experiments/NNN/change.patch` and"),
+    ("Run the benchmark: `<run_command> > run.log 2>&1` (redirect everything; ",
+     "Run the benchmark `<run_command>` with all of its output redirected to `run.log` ("),
+    ("Extract results: `grep \"^<metric>:\" run.log`", "Extract results: the line starting with `<metric>:` in `run.log`."),
+    ("If grep output is empty, the run crashed. Run `tail -n 50 run.log` to read the error.",
+     "If there is no such line, the run crashed. Read the last 50 lines of `run.log` to find the error."),
+    ("If the metric is equal or worse: `git reset` back to the previous best.",
+     "If the metric is equal or worse: reset the branch back to the previous best."),
+]
+
+PLAIN_REPORT = [
+    ("This report was created using the Agentic Algorithm Engineering skill: "
+     "\\url{https://github.com/CHSZLab/AgenticAlgorithmEngineering}",
+     "This report was created using the Agentic Algorithm Engineering skill."),
+    ("Labels P$i$ give", "Labels P\\textit{i} give"),
+    ("\\texttt{git am patches/*.patch}", "\\texttt{patches/*.patch}"),
+]
+
 REPORT_INTRO = """\
 The report is a LaTeX document, `report/report.tex`, that inputs files from `report/generated/`.
 You write both yourself: copy the skeleton below once during setup, and rewrite the generated
 files from `report/session.json` and `report/experiments/NNN/{meta.json,change.patch}` after
-every experiment. Then compile in `report/` with `latexmk -pdf -interaction=nonstopmode report.tex`
-(or run `pdflatex` twice). This edition of AAE contains no report generator program; the
+every experiment. Then compile `report/report.tex` with LaTeX, twice so that references
+resolve. This edition of AAE contains no report generator program; the
 example below shows exactly what each generated file looks like for a session with three
 experiments, so follow its structure and macros.
 
@@ -115,9 +172,9 @@ def skill_md():
     old = t[t.index("**Build.** After every experiment"):]
     old = old[:old.index("```\n", old.index("```bash") + 7) + 4]
     t = t.replace(old, "**Build.** After every experiment (after logging), rewrite the files in `report/generated/` "
-                       "as described in `report-template.md` and compile the report:\n\n"
-                       "```bash\n(cd report && latexmk -pdf -interaction=nonstopmode report.tex > /dev/null 2>&1) || true\n```\n")
-    t = edit(t, "This writes `report/report.pdf`.", "This writes `report/report.pdf`. If `latexmk` is not available, run `pdflatex` twice instead, or keep the sources and tell the user that the PDF could not be built.")
+                       "as described in `report-template.md` and compile `report/report.tex` to PDF with LaTeX, "
+                       "non-interactively and with its output discarded; a failing build is ignored.\n")
+    t = edit(t, "This writes `report/report.pdf`.", "This writes `report/report.pdf`. If LaTeX is not available, keep the sources and tell the user that the PDF could not be built.")
     t = edit(t, "then rebuild the report with `python3 report/build_report.py report`.",
              "then rebuild the report (see [Experiment Report](#experiment-report)).")
     t = edit(t, "if `metric` is omitted, the generator uses their geometric mean",
@@ -129,7 +186,7 @@ def skill_md():
              "write or update `report/kb-entry.md` (see [Contributing Back](#contributing-back))")
 
     old = t[t.index("This methodology is supported by a community-contributed knowledge base"):t.index("### Contributing Back")]
-    t = t.replace(old, """This methodology is supported by a community-contributed knowledge base of optimization techniques, experiment results, and lessons learned from AAE sessions. It is not bundled with this edition of the skill; it lives in the `knowledge-base/` folder of https://github.com/CHSZLab/AgenticAlgorithmEngineering
+    t = t.replace(old, """This methodology is supported by a community-contributed knowledge base of optimization techniques, experiment results, and lessons learned from AAE sessions. It is not bundled with this edition of the skill; it lives in the `knowledge-base/` folder of the AAE repository, CHSZLab/AgenticAlgorithmEngineering on GitHub.
 
 If you can read web pages in this session, consult it before or during a tuning session:
 
@@ -151,9 +208,11 @@ If permission was given, contribute every 10 experiments (loop step 12). Each se
 2. **Later contributions** (experiments 020, 030, ...): update the same file with what the last 10 experiments taught (new techniques that worked, dead ends worth recording, updated baseline vs. best numbers).
 3. **Nothing new**: if the last 10 experiments produced no transferable insight, skip the contribution and note that in the report summary.
 
-At the end of the session, tell the user where the entry is and that they can submit it as a pull request to https://github.com/CHSZLab/AgenticAlgorithmEngineering (new file in `knowledge-base/` plus a row in `INDEX.md`). Only share transferable insights, and never include proprietary code, data, or paths from the user's project beyond what the entry needs.
+At the end of the session, tell the user where the entry is and that they can submit it as a pull request to the AAE repository, CHSZLab/AgenticAlgorithmEngineering on GitHub (new file in `knowledge-base/` plus a row in `INDEX.md`). Only share transferable insights, and never include proprietary code, data, or paths from the user's project beyond what the entry needs.
 
 """)
+    for old, new in PLAIN_SKILL:
+        t = edit(t, old, new)
     for banned in ("curl ", "build_report.py", "gh repo fork", "gh pr create", "$aae"):
         if banned in t:
             raise SystemExit(f"build_claude_plugin: {banned!r} is still in SKILL.md")
@@ -191,7 +250,10 @@ def report_template_md():
             parts.append(f"\n`report/generated/{f}`:\n\n```{lang}\n{(gen / f).read_text().rstrip()}\n```\n")
         for f in sorted((gen / "diffs").glob("*.diff")):
             parts.append(f"\n`report/generated/diffs/{f.name}`:\n\n```diff\n{f.read_text().rstrip()}\n```\n")
-    return "".join(parts)
+    text = "".join(parts)
+    for old, new in PLAIN_REPORT:
+        text = edit(text, old, new, text.count(old) or 1)
+    return text
 
 
 EXAMPLE_SESSION = {
@@ -226,21 +288,6 @@ EXAMPLE_EXPERIMENTS = [
      "@@ -1,3 +1,3 @@\n-struct Node {\n+struct alignas(64) Node {\n"),
 ]
 
-README = """# AAE for the Claude plugin directory
-
-This folder is the edition of [Agentic Algorithm Engineering](https://github.com/CHSZLab/AgenticAlgorithmEngineering)
-for Anthropic's plugin directory. It is generated by `scripts/build_claude_plugin.py` from `AAE.md`
-and the report template; do not edit it by hand.
-
-Compared with the plugin at the repository root, this edition ships no programs and no copy of the
-knowledge base (to stay within the directory's text limit): the agent writes the LaTeX report itself
-from the template in `skills/aae/report-template.md`, reads the knowledge base online when it can,
-and prepares knowledge-base contributions as a file for the user to submit instead of opening pull requests.
-
-Homepage: https://chszlab.github.io/AgenticAlgorithmEngineering/
-"""
-
-
 def build(dest):
     if dest.exists():
         shutil.rmtree(dest)
@@ -248,13 +295,13 @@ def build(dest):
     (dest / ".claude-plugin").mkdir(parents=True)
     skill.mkdir(parents=True)
     (dest / ".claude-plugin" / "plugin.json").write_text(json.dumps(PLUGIN_JSON, indent=2, ensure_ascii=False) + "\n")
-    (dest / "README.md").write_text(README)
     shutil.copy(ROOT / "LICENSE", dest / "LICENSE")
     (skill / "SKILL.md").write_text(skill_md())
     (skill / "report-template.md").write_text(report_template_md())
     # the directory holds or refuses plugins whose text downloads or installs code
     banned = re.compile(r"curl |wget |pip3? install|apt(-get)? install|brew install|npm (i|install) |npx |"
-                        r"git clone|gh (repo|pr|auth|api) |conda install|cargo install|go install|^#!", re.M)
+                        r"git clone|gh (repo|pr|auth|api) |conda install|cargo install|go install|^#!|"
+                        r"https?://|```(bash|sh)\b|\$\(|\$[A-Z_]{2,}", re.M)
     for f in dest.rglob("*.md"):
         hit = banned.search(f.read_text())
         if hit:
