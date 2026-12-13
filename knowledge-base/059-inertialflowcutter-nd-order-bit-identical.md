@@ -53,15 +53,58 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
    - With that profile, per-arc speedups of the cutters (5% at 1 thread) did not show up on the largest
      graphs at 64 threads.
 
+6. **Measure utilisation over the whole run, then remove sequential stretches (-4.5%, up to -19%).**
+   - A utilisation timeline from `perf record` samples (busy = program or libc; idle = TBB steal loop or
+     kernel, mostly `sched_yield`) showed only ~7 of 64 threads busy on average on a mid-sized graph.
+   - A per-call recursion log (parent id, start, setup end, separator end, spawn time, end) gave the
+     critical path. Two kinds of idle time:
+     - the top separators, whose cut enumeration can use at most one thread per cutter (8);
+     - a top-level split into one big and thousands of small components (pieces of the road graph that
+       hang off the core), ordered sequentially on the only busy thread before the big component could
+       continue: 6-21% of the run time on every instance.
+   - Fix: in the sequential top-level phase only, run all small components as one task and keep the big
+     component on the current thread (inside `this_task_arena::isolate`, so a nested wait cannot pick up
+     the small-component task). The pieces write disjoint ranges of the order, so it is unchanged.
+   - The opposite variant, spawning the big component to another thread at every split, was slower: it
+     loses locality, the thread-local settings of the main thread, and changes the depth-first execution
+     order deep in the recursion where threads are busy anyway.
+7. **Order-preserving rewrites of a search need an audit of what the search's output is.**
+   - In the flow cutters, not only the set of nodes reached but also the discovery order feeds later
+     tie-breaks (which node is pierced next, which endpoint of a cut arc enters the separator). Replacing
+     a DFS by a BFS that reaches the same set changed the order.
+   - Classify every search as "set-only" (any traversal is fine) or "order-relevant" before rewriting it.
+   - Replaying the common prefix of consecutive augmenting searches was not worth it: it covered 0.06% of
+     the visits.
+8. **One-thread timings have a code-layout lottery of about ±0.5-2%.**
+   - Padding the binary with nops (A/A) moved the 1-thread time by -0.3% to +0.5%; one change with
+     identical instruction counts was 1.6% slower with 2% more branch mispredictions.
+   - Moving a rarely-run fast-path check into a `noinline, cold` helper removed that slowdown. When a
+     change fails a "1 thread must not get slower" rule by less than the layout noise, retest it with the
+     cold placement before discarding it.
+9. **Pool runs before deciding close calls.** A 5-run score of 0.952 became 0.983 over 14 pooled runs.
+   For memory, `MALLOC_ARENA_MAX=1` in a diagnostic run (not the benchmark) separates real allocation
+   growth from per-thread malloc arena noise: a +23 MB median shift at 64 threads was 0 MB with one arena.
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
-  BFS). It was 5% faster at 1 thread and 3% on the mid-sized graphs at 64 threads, but did not hold on
-  the largest graph (the critical path there is elsewhere).
+  BFS) on its own: 5% faster at 1 thread and 3% on the mid-sized graphs at 64 threads, but it did not
+  hold on the largest graph (the critical path there is elsewhere). Together with the no-op skips of the
+  top-level phase it passed and was kept.
   - Without `__attribute__((always_inline))` on the visitor, the lambda-based loop was 9% *slower*.
 - **Parallel element-wise array operations** in the top-level phase (keep_if, permutations, inverse
   functions): inside the noise, because they are memory-bound and short.
-- **Spawning the single big component as a task before the small ones:** 3% slower, worse on the big graphs.
+- **Spawning the single big component as a task before the small ones, at every split:** 3% slower, worse
+  on the big graphs (see item 6 for the variant that worked).
+- **Shortening the sequential top-level phase further** (parallel union-find connectivity instead of a
+  DFS, back arcs by binary search on sorted arcs, skipping provably no-op passes): each saves 0.2-0.4 s on
+  the largest graphs, which is inside the ±5-10% per-instance noise of the other graphs, so the geomean
+  did not move. Bundling two of them did not help either.
+- **Stacking changes that each won on some instances:** gains did not add up, and one stack raised peak
+  memory on one graph by 46 MB (an extra `parallel_invoke` inside the recursion lets waiting threads
+  steal and start more subproblems). Re-measure every stack as its own experiment, memory included.
+- **Buffer reuse across separators:** measured first and not pursued. Page faults and malloc/free were
+  at most 1-2% of the CPU time at 64 threads; kernel time was mostly idle workers in `sched_yield`.
 - **Huge pages for large arrays.** At 64 threads the largest graph took 1.9M minor page faults and
   ~16 s of system time; the main thread spent ~45% of the sequential phase in the kernel.
   - mmap with 2 MiB alignment plus `MADV_HUGEPAGE` for every array of at least 2 MiB cut that graph's
@@ -75,16 +118,16 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
 
 ## Experiment Data
 
-After 10 experiments (3 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 19 experiments (5 kept), with bit-identical orders on all instances at 1 and 64 threads:
 
 | Measure | Best vs. original |
 |---|---|
-| 64-thread geomean | 0.89 to 0.92 |
-| 1-thread geomean | 0.905 |
+| 64-thread geomean (14 pooled runs) | 0.83 |
+| 1-thread geomean | 0.855 |
 | 18M-node validation graph (64 threads) | 147 s → 118 s |
 | Peak memory | not significantly changed |
 
-The A/A noise of the 64-thread geomean was about ±2%.
+The A/A noise of the 64-thread geomean was about ±2%; single instances vary by ±5-10% at 64 threads.
 
 ## Environment
 
