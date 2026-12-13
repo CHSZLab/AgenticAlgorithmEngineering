@@ -121,6 +121,40 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
    For memory, `MALLOC_ARENA_MAX=1` in a diagnostic run (not the benchmark) separates real allocation
    growth from per-thread malloc arena noise: a +23 MB median shift at 64 threads was 0 MB with one arena.
 
+13. **Closures that capture other closures by reference cost a pointer chain per arc (-2.4% at 64
+   threads, -4.7% at 1 thread).**
+   - In the hottest search, the callbacks were lambdas that captured other lambdas by reference. After
+     every store in the loop, the compiler reloaded a 3-level pointer chain before the saturation test
+     and another chain when a node was added. That was about 25% of the search's samples.
+   - Capturing the target set, the cutter, the graph and the side directly (and copying the small
+     callbacks into the wrappers) removed the chains. The visit order and allocations are unchanged.
+   - Instruction-level profiles (`perf annotate`) found this. Cache-level sampling showed 99% L1 hits,
+     so prefetching was the wrong lever (+1% at 1 thread).
+   - Applying the same flattening to every other search as a blanket rule did *not* help (1.0025): it
+     also changed the code of the hot search, and the other searches are a small share.
+14. **Stack independent, sub-threshold savings that are declared before measuring.**
+   - Two changes that each measured 0.986 with every instance faster (no per-separator RNG seeding;
+     back-arc residual capacity derived from the arc itself) gave 0.974 together. The prediction
+     0.986 x 0.986 = 0.972 held.
+   - Declare the stack before any measurement, take fresh runs only, and make one decision.
+15. **Read what the benchmark's timed region covers.**
+   - Here only one command is timed: loading, conversion and writing the output are outside it.
+   - Inside it, non-ordering work was about 3% of the timed time. The input checks sorted the arcs
+     three times and scanned them sequentially with random accesses, and the final node permutation
+     was sequential.
+   - One sort with parallel passes decides the same outcome with the same error messages. Without
+     multi arcs, the arcs are symmetric iff every arc has a reverse; with multi arcs the original check
+     decides. With a parallel permutation, and stacked with the hop-distance change below, this gave
+     -2.8% at 64 threads.
+16. **One-thread peak RSS is almost deterministic, so it exposes heap-layout effects.**
+   - A temporary node-indexed array (a few MB) below the dynamic mmap threshold stayed resident on the
+     heap: +1 MB peak on one graph, in every run. Removing the array fixed it.
+   - Removing two large temporaries changed glibc's dynamic mmap threshold and raised the peak by 1.9 MB
+     on another graph, although less memory was allocated in total.
+   - 130 KB more binary text (a second template instantiation) showed up as +4-8 KB.
+   - Even so, the reference binary itself varies by one MB between runs on one graph. Use at least 3
+     runs per variant and count growth only when every candidate run exceeds every reference run.
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
@@ -159,16 +193,31 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
   searches are 8.5%, path updates 7%. The 8 cutters take 2.35-2.85 s, so the slowest cutter's own
   geometry sets the bound.
 
+- **Hop distances from a search of the original graph instead of the split-node graph.** The distances
+  of a node's two halves follow from the original distance and its parity, with half the arcs to
+  scan. That was -3% at 1 thread but only -2% at 64 threads alone. It was kept later as part of a
+  pre-declared stack.
+- **Constant factors of the sequential top-level searches.** Keeping the depth-first search state of
+  the biconnected-component step in registers, and halving the random reads per non-tree arc, changed
+  nothing (1.0006). These searches are bound by random memory accesses that the rewrite does not
+  remove.
+- **Back arcs by binary search in existing out-arc ranges** (no extra memory, about 2x faster at the top
+  level): rejected because the deterministic one-thread peak grew on two graphs (item 16).
+
 ## Experiment Data
 
-After 30 experiments (6 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 40 experiments (9 kept), with bit-identical orders on all instances at 1 and 64 threads:
 
 | Measure | Best vs. original |
 |---|---|
-| 64-thread geomean (14 pooled runs) | 0.62 |
-| 1-thread geomean | 0.857 |
-| 18M-node validation graph (64 threads) | 146 s → 102 s |
-| Peak memory | 4-16% lower on every instance (validation graph 14.7 GB → 10.1 GB) |
+| 64-thread geomean (14 pooled runs) | 0.56 |
+| 1-thread geomean | 0.70 |
+| 18M-node validation graph (64 threads) | 152 s → 89 s |
+| Peak memory | 3-17% lower on every instance (validation graph 14.5 GB → 10.1 GB) |
+
+After 30 experiments the 64-thread geomean was 0.62 and the 1-thread geomean 0.86. Since then the
+gains came from the hot search's callbacks (item 13), a stack of two sub-threshold savings (item 14)
+and the non-ordering work inside the timed region (item 15).
 
 After 19 experiments the 64-thread geomean was 0.83 and the validation graph 118 s; the rest came
 from removing late returns in the recursion (item 9) together with huge pages for the arrays that
