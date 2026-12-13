@@ -51,6 +51,11 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 
 ## What's New
 
+**Version 1.16 (2026-12-13)**
+
+- **README:** the example report is also shown as an HTML page.
+- **Plugin directory edition:** ships no copy of the knowledge base, to stay within the directory's text limit; the skill reads it on GitHub when the session can read web pages.
+
 **Version 1.15 (2026-12-13)**
 
 - **HTML report:** `build_report.py` always writes a self-contained `report/report.html` with the same content as the PDF, so sessions without LaTeX still get a complete report. The KaHIP example is also available as [HTML](examples/reports/kahip_kaffpa_speed_report.html).
