@@ -10,7 +10,6 @@ download code. This script derives such an edition from the sources of truth:
                                  (the LaTeX skeleton plus the generated files of an
                                  example session, produced by build_report.py)
   knowledge-base/*.md         -> directory-plugin/skills/aae/knowledge-base/
-  img/icon.png                -> directory-plugin/.claude-plugin/icon.png
 
 Run it after changing any of these and commit the result:
 
@@ -46,7 +45,6 @@ PLUGIN_JSON = {
     "supportUrl": "https://github.com/CHSZLab/AgenticAlgorithmEngineering/discussions",
     "repository": "https://github.com/CHSZLab/AgenticAlgorithmEngineering",
     "license": "MIT",
-    "icon": ".claude-plugin/icon.png",
     "keywords": ["performance", "optimization", "algorithm engineering", "benchmarking", "profiling"],
 }
 
@@ -248,7 +246,6 @@ def build(dest):
     (dest / ".claude-plugin").mkdir(parents=True)
     (skill / "knowledge-base").mkdir(parents=True)
     (dest / ".claude-plugin" / "plugin.json").write_text(json.dumps(PLUGIN_JSON, indent=2, ensure_ascii=False) + "\n")
-    shutil.copy(ROOT / "img" / "icon.png", dest / ".claude-plugin" / "icon.png")
     (dest / "README.md").write_text(README)
     shutil.copy(ROOT / "LICENSE", dest / "LICENSE")
     (skill / "SKILL.md").write_text(skill_md())
