@@ -13,7 +13,6 @@
   "supportUrl": "https://github.com/CHSZLab/AgenticAlgorithmEngineering/discussions",
   "repository": "https://github.com/CHSZLab/AgenticAlgorithmEngineering",
   "license": "MIT",
-  "icon": ".claude-plugin/icon.png",
   "keywords": [
     "performance",
     "optimization",
