@@ -333,13 +333,15 @@ The loop runs until the user manually interrupts.
 
 ## Knowledge Base
 
-This methodology is supported by a community-contributed knowledge base of optimization techniques, experiment results, and lessons learned from AAE sessions. A copy is bundled with this skill in `knowledge-base/`, next to this file; the latest version is at https://github.com/CHSZLab/AgenticAlgorithmEngineering/tree/main/knowledge-base
+This methodology is supported by a community-contributed knowledge base of optimization techniques, experiment results, and lessons learned from AAE sessions. It is not bundled with this edition of the skill; it lives in the `knowledge-base/` folder of https://github.com/CHSZLab/AgenticAlgorithmEngineering
 
-Before or during a tuning session, consult the knowledge base for techniques relevant to your problem:
+If you can read web pages in this session, consult it before or during a tuning session:
 
-1. Read `knowledge-base/INDEX.md` and scan titles, problem domains, and key techniques.
+1. Read `knowledge-base/INDEX.md` there and scan titles, problem domains, and key techniques.
 2. Read the individual entries that seem relevant.
 3. Use the insights to inform hypothesis generation in the AE cycle.
+
+Otherwise, work without it.
 
 ### Contributing Back
 
@@ -347,7 +349,7 @@ Permission is asked once, during [Setup](#setup) (step 8), and stored as `kb_con
 
 If permission was given, contribute every 10 experiments (loop step 12). Each session has **one** entry, which grows over the session:
 
-1. **First contribution** (experiment 010): write `report/kb-entry.md` following the entry template in `knowledge-base/CONTRIBUTING.md`, and record `kb_entry` in `report/session.json`.
+1. **First contribution** (experiment 010): write `report/kb-entry.md` with a title and the sections **Problem** (what was optimized, inputs, metric) and **What Worked** (the transferable insight, specific enough to act on), plus optionally **Experiment Data** (baseline vs. best), **What Didn't Work**, **Code Example** and **Environment**, and record `kb_entry` in `report/session.json`.
 2. **Later contributions** (experiments 020, 030, ...): update the same file with what the last 10 experiments taught (new techniques that worked, dead ends worth recording, updated baseline vs. best numbers).
 3. **Nothing new**: if the last 10 experiments produced no transferable insight, skip the contribution and note that in the report summary.
 
