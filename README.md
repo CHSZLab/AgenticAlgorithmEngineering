@@ -44,6 +44,11 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 </p>
 <p align="center"><em>Trajectory of the running time over all experiments, and one of the pages per hypothesis (hypothesis, prediction, measurements, verdict, code change)</em></p>
 
+<p align="center">
+  <a href="examples/reports/kahip_kaffpa_speed_report.html"><img src="img/report-html.png" alt="HTML report: title, summary and contents" width="808"/></a>
+</p>
+<p align="center"><em>The same report as a single HTML page, written by <code>build_report.py</code> also when no LaTeX is installed</em></p>
+
 ## What's New
 
 **Version 1.15 (2026-12-13)**
