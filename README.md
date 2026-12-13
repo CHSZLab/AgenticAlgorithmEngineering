@@ -36,7 +36,7 @@ Each session also produced a PDF report with one page per tested hypothesis, and
 
 ### Example Report
 
-The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (41 kept, 28 discarded), 41 patches, 3.9x faster in total with every partition checked ([PDF, 90 pages](examples/reports/kahip_kaffpa_speed_report.pdf)).
+The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (41 kept, 28 discarded), 41 patches, 3.9x faster in total with every partition checked ([PDF, 90 pages](examples/reports/kahip_kaffpa_speed_report.pdf); the same report as a single [HTML page](examples/reports/kahip_kaffpa_speed_report.html), built without LaTeX).
 
 <p align="center">
   <a href="examples/reports/kahip_kaffpa_speed_report.pdf"><img src="img/report-trajectory.png" alt="Report: trajectory of the running time" width="400"/></a>
@@ -145,7 +145,7 @@ Using another agent? Just tell it to follow [AAE.md](AAE.md).
 
 - Update: `/plugin update aae` (plugin) or `git -C ~/.claude/skills/aae pull` (clone).
 - Install for one project only: clone into `.claude/skills/aae` inside that project instead.
-- The PDF report needs Python 3 and LaTeX (TeX Live with `latexmk`). Without LaTeX, the session still runs and keeps the patches; only the PDF is skipped.
+- The report needs Python 3; it is always written as a self-contained `report/report.html`. The PDF version additionally needs LaTeX (TeX Live with `latexmk`); without LaTeX, only the PDF is skipped.
 
 </details>
 
@@ -189,7 +189,7 @@ codex --yolo
 
 `--yolo` is an alias for `--dangerously-bypass-approvals-and-sandbox`: it skips approval prompts and disables Codex's command sandbox, allowing the experiment loop to proceed without permission interruptions. Use it in a trusted, externally isolated environment such as a dedicated container or VM. It does not remove session execution limits or replace the agreed experiment budget.
 
-Specify target files, benchmark command, metric and direction, correctness requirements, and an experiment count or time budget. Codex follows the same AE cycle and produces `results.tsv`, accepted patches, and report sources (plus a PDF when LaTeX is available). Session checkpoints support continuation after interruption.
+Specify target files, benchmark command, metric and direction, correctness requirements, and an experiment count or time budget. Codex follows the same AE cycle and produces `results.tsv`, accepted patches, and an HTML report (plus a PDF when LaTeX is available). Session checkpoints support continuation after interruption.
 
 For a project-local installation, run from this checkout:
 
