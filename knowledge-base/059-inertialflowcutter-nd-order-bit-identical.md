@@ -81,7 +81,43 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
    - Moving a rarely-run fast-path check into a `noinline, cold` helper removed that slowdown. When a
      change fails a "1 thread must not get slower" rule by less than the layout noise, retest it with the
      cold placement before discarding it.
-9. **Pool runs before deciding close calls.** A 5-run score of 0.952 became 0.983 over 14 pooled runs.
+9. **Waiting threads that steal unrelated work make the parallel loop return late (-24%).**
+   - Each separator runs its 8 cutters in a `parallel_for`. A thread that finishes its cutter early
+     waits at the end of that loop and, in TBB's work-stealing scheduler, steals an unrelated recursion
+     task. The loop can only return when that stolen subtree is done: on one graph the cutters finished
+     after 85 ms but the loop returned after 574 ms. Over the large separators this "late return" was
+     31-59% of the enumeration time.
+   - Find it by logging, per separator, the time the last cutter finished and the time the loop
+     returned, then walking the critical path from the last-finishing leaf up through its parents.
+   - Fix: run the separator search inside `tbb::this_task_arena::isolate`. Alone it was 24% faster, but
+     raised peak RSS by up to 28 MB: more subproblems run truly in parallel, and glibc's per-thread
+     arenas each keep their own high-water mark (with one arena, in a diagnostic run, the growth was
+     gone).
+   - What made it memory-neutral (and in the end 5-17% lower): release a graph's arrays as soon as its
+     components' subgraphs are copied out (instead of at the end of the whole subtree), and call
+     `malloc_trim(0)` only at splits that released at least glibc's maximum mmap threshold (32 MiB), so
+     it runs 2-4 times per order (10-20 ms each), never in the recursion's inner loops.
+10. **Amdahl on the largest graph: a recursion speedup only counts once the sequential phase shrinks.**
+   - The isolation change above was 17% faster on the largest tuning graph and 37% on the smallest, and
+     did nothing on the 18M-node validation graph. Per-phase timestamps on the largest tuning graph
+     showed why: 56% of the time was the sequential top-level phase, and its thread spent ~45% of it in
+     the kernel (also ~30% at 1 thread): 3.4 GB of first-touch page faults before the first separator.
+   - Microbenchmark: allocating and filling 56 MB costs ~40 ms with 4 KiB pages (2.5 µs per page;
+     `MAP_POPULATE` does not help, the cost is per page, not per trap) and 7 ms with `MADV_HUGEPAGE`.
+   - glibc serves every request of at least 32 MiB with a fresh mapping, so exactly those arrays fault
+     every time. Mapping only them with 2 MiB alignment and `MADV_HUGEPAGE` changes nothing for smaller
+     arrays (malloc may recycle those, which is why the all-arrays variant slowed small graphs).
+   - Alone it moved only the graphs that have such arrays (largest tuning graph -11%), below the
+     geomean noise bar. Stacked with the recursion change it was kept: geomean -25% vs. the previous
+     best, every graph faster, peak memory lower everywhere, and the validation graph 126 s -> 102 s.
+11. **Bookkeeping in the most-used container is not free.**
+   - A per-array "was mapped" flag (16 -> 24 bytes per array object) cost 1.3% at 1 thread on every
+     graph. Deriving the storage kind from size and pointer instead (large arrays are mapped iff 2 MiB
+     aligned; the heap fallback is placed off that alignment and stores its block start in front) and
+     moving the large-array path into `noinline, cold` helpers brought it to +0.3%.
+   - Test the fallbacks for real: an LD_PRELOAD shim that makes `mmap`/`madvise` fail, an ASan test of
+     moves, copies, swaps and assignments, and a check that `malloc_trim` leaves the own mappings intact.
+12. **Pool runs before deciding close calls.** A 5-run score of 0.952 became 0.983 over 14 pooled runs.
    For memory, `MALLOC_ARENA_MAX=1` in a diagnostic run (not the benchmark) separates real allocation
    growth from per-thread malloc arena noise: a +23 MB median shift at 64 threads was 0 MB with one arena.
 
@@ -110,22 +146,33 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
   - mmap with 2 MiB alignment plus `MADV_HUGEPAGE` for every array of at least 2 MiB cut that graph's
     time by 20%. But it slowed small graphs by up to 19%: each mid-sized array that malloc would have
     recycled now costs an mmap/munmap, and munmap of a 64-thread process interrupts all threads.
-  - Limiting it to arrays of at least 32 MiB (glibc's maximum mmap threshold) raised peak RSS.
-  - Limiting it to the sequential phase still slowed small graphs; likely cause: direct compaction and
-    synchronous 2 MiB zeroing at fault time with `defrag=madvise`.
-  - Lesson: the fault cost is real, but per-array mapping is the wrong tool. Buffer reuse across the
-    top-level steps is the structural fix.
+  - Limiting it to the sequential phase still slowed small graphs.
+  - Limiting it to arrays of at least 32 MiB looked like it raised peak RSS in a 2-run probe; over 14
+    pooled runs it did not. That variant is what finally worked (What Worked, item 10).
+- **Removing result-free random-generator seedings per separator** (a generator constructed and seeded
+  but never drawn from): -6% at 1 thread, but only -1.4% at 64 threads, twice (before and after the
+  recursion fix), below the noise bar. At 64 threads the top separators and the sequential phase
+  dominate, not the per-separator setup of small subproblems.
+- **The top separator's cut enumeration has no set-only slack worth parallelizing.** On a 745k-node
+  core (1.49M nodes in the split-node graph) the cutter that finishes last spends 85% of its 2.85 s in
+  77 order-relevant augmenting searches, each visiting ~875k nodes (~36 ns per node); the set-only
+  searches are 8.5%, path updates 7%. The 8 cutters take 2.35-2.85 s, so the slowest cutter's own
+  geometry sets the bound.
 
 ## Experiment Data
 
-After 19 experiments (5 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 30 experiments (6 kept), with bit-identical orders on all instances at 1 and 64 threads:
 
 | Measure | Best vs. original |
 |---|---|
-| 64-thread geomean (14 pooled runs) | 0.83 |
-| 1-thread geomean | 0.855 |
-| 18M-node validation graph (64 threads) | 147 s → 118 s |
-| Peak memory | not significantly changed |
+| 64-thread geomean (14 pooled runs) | 0.62 |
+| 1-thread geomean | 0.857 |
+| 18M-node validation graph (64 threads) | 146 s → 102 s |
+| Peak memory | 4-16% lower on every instance (validation graph 14.7 GB → 10.1 GB) |
+
+After 19 experiments the 64-thread geomean was 0.83 and the validation graph 118 s; the rest came
+from removing late returns in the recursion (item 9) together with huge pages for the arrays that
+glibc always maps fresh (item 10).
 
 The A/A noise of the 64-thread geomean was about ±2%; single instances vary by ±5-10% at 64 threads.
 
