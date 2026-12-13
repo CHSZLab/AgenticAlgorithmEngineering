@@ -81,7 +81,7 @@ Invoke this skill with `$aae` in Codex. The same AE cycle, result schema, number
 - Honor a supplied experiment count or time budget. Run continuously within that budget and stop on user interruption or a genuine blocker. The indefinite-loop instructions below apply only when the user requests an open-ended session and the host permits continued execution. This skill does not change Codex permissions or create background scheduling.
 - Keep a resume checkpoint in `report/session.json`: baseline and best commit, current experiment, remaining budget, benchmark command, scope, assertions, and next hypothesis. On continuation, read this checkpoint and `results.tsv` before running another experiment.
 - Use Codex's available shell and file tools directly. Claude Code's `/loop`, permission flags, and Agent Teams are not prerequisites. Delegate only when authorized in the session or project instructions; benchmark runs must not compete for resources in ways that distort results.
-- Preserve the session artifacts after every experiment. If LaTeX is unavailable, retain the report sources and measurements and state that the PDF could not be built.
+- Preserve the session artifacts after every experiment. If LaTeX is unavailable, `build_report.py` still writes `report/report.html`; hand that to the user and state that the PDF could not be built.
 
 ## Setup
 
@@ -254,9 +254,9 @@ Never renumber or rewrite existing patches. If a later experiment undoes an earl
 
 ## Experiment Report
 
-As a side artifact, the agent maintains a PDF report of the whole session: a title page with summary and contents, the trajectory of the metric over all experiments, the list of accepted patches, and **one page per tested hypothesis** (kept, discarded, and crashed alike) with the hypothesis, intuition, prediction, measurements, verdict, reflection, and the code change. To let readers judge the complexity of each patch, the contents and accepted-changes tables and every experiment page show the number of files touched and lines changed (added plus removed, with a size bar), computed from the experiment's `change.patch`.
+As a side artifact, the agent maintains a report of the whole session (HTML, plus PDF when LaTeX is available): a title page with summary and contents, the trajectory of the metric over all experiments, the list of accepted patches, and **one page per tested hypothesis** (kept, discarded, and crashed alike) with the hypothesis, intuition, prediction, measurements, verdict, reflection, and the code change. To let readers judge the complexity of each patch, the contents and accepted-changes tables and every experiment page show the number of files touched and lines changed (added plus removed, with a size bar), computed from the experiment's `change.patch`.
 
-**Template.** The template lives in this repository under `templates/report/` (`report.tex` and `build_report.py`, Python standard library plus a LaTeX installation with `latexmk`). If AAE is installed as a skill, copy them from the skill directory; otherwise fetch them:
+**Template.** The template lives in this repository under `templates/report/` (`report.tex` and `build_report.py`, Python standard library; the PDF additionally needs a LaTeX installation with `latexmk`). If AAE is installed as a skill, copy them from the skill directory; otherwise fetch them:
 
 ```bash
 mkdir -p report/experiments
@@ -301,7 +301,7 @@ done
 python3 report/build_report.py report > /dev/null 2>&1 || true
 ```
 
-This writes `report/report.pdf`. Rebuilding is cheap and idempotent, so the report is always current when the user interrupts the loop. A failing build must never stop the loop; note it and fix the offending `meta.json` text later. Before handing the report to the user, check `report/report.log` for overfull boxes and look at the PDF.
+This writes `report/report.pdf`. It also writes `report/report.html`, a self-contained page with the same content that needs no LaTeX; without LaTeX, it is the report. Rebuilding is cheap and idempotent, so the report is always current when the user interrupts the loop. A failing build must never stop the loop; note it and fix the offending `meta.json` text later. Before handing the report to the user, check `report/report.log` for overfull boxes and look at the PDF.
 
 ## The Experiment Loop
 

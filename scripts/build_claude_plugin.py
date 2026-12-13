@@ -105,6 +105,11 @@ def skill_md():
     t = edit(t, "by opening a pull request to the AAE repository and updating it every 10 experiments (see [Contributing Back](#contributing-back))",
              "by writing a knowledge-base entry to `report/kb-entry.md` and updating it every 10 experiments, which the user can submit to the AAE repository (see [Contributing Back](#contributing-back))")
 
+    t = edit(t, "maintains a report of the whole session (HTML, plus PDF when LaTeX is available):",
+             "maintains a PDF report of the whole session:")
+    t = edit(t, " It also writes `report/report.html`, a self-contained page with the same content that needs no "
+                "LaTeX; without LaTeX, it is the report.", "")
+
     old = t[t.index("**Template.**"):t.index("**Session data.**")]
     t = t.replace(old, "**Template.** This skill ships the report template in `report-template.md`, next to this file. "
                        "During setup, create `report/experiments/` and copy the LaTeX skeleton from `report-template.md` "
