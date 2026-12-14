@@ -224,6 +224,49 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
      construction. Count order matches across all runs (here more than 15,000 runs at 1 and 64
      threads, no mismatch), and never move work onto that path.
 
+24. **Measure the critical path, not the CPU profile, before picking a 64-thread lever.**
+   - A trace of every separator call (start, separator found, filter, preorder, sort, split, end, with
+     parent links) gives the chain of largest separators that sets the 64-thread time. The work after
+     each separator on that chain was only 3.5-7.1% of the span, and the per-cutter state was 5-8%,
+     although both look large in a 1-thread profile.
+   - The per-cutter state (geometric orders, construction, distances, fills) is 13-21% of the
+     1-thread time but 4-7% of the 64-thread run. Constructing the cutters proper is under 1%: the
+     arrays are touched first in the initialisation.
+   - So compute an upper bound for the chain before writing code: set the targeted step to zero
+     on the chain and divide by the run time.
+
+25. **Put parallel switches in code that only the sequential phase runs, never in shared helpers.**
+   - Parallel element-wise loops in the top-level phase gave 0.955-0.964 at 64 threads. In shared
+     helpers (permutation chains, inverse permutations, the component dispatch that the recursion
+     also calls) the extra branch cost 0.7% at 1 thread on every graph, even though it was never taken.
+   - Top-level-only variants in a separate header, called only from the top-level wrappers, kept the
+     1-thread time at 0.998.
+
+26. **Exported template instantiations can raise the deterministic 1-thread peak.**
+   - The binary exports its symbols dynamically. 139 new instantiations added 34 KB of dynamic
+     strings and shifted the text by 40 KB, and one graph's 1-thread peak rose by 4-12 KB in every
+     run.
+   - The same code in an anonymous namespace (internal linkage) with cold thunks exported nothing.
+     It roughly halved the text growth, and the peak returned to the reference.
+   - Earlier, a variant that copied code grew the text by 1.7 MB and raised all 1-thread peaks.
+
+27. **Faster sequential phases can raise the 64-thread peak through the schedule.**
+   - The same top-level speed-up (identical allocations in identical order) gave one graph's peak z
+     values of -0.14, +1.16 and +2.07 in three sessions (+1.1% pooled). A faster phase before the
+     recursion changes how the big components' work overlaps later, as in item 21.
+   - Under a strict no-growth rule that is a discard. Decide that rule with the user before you
+     invest in critical-path speed-ups. Do not re-measure only after a failing result: that is an
+     asymmetric retest.
+
+28. **At 64 threads this kind of code is limited by span and clock, not memory.**
+   - Single socket, one NUMA node: DRAM traffic at 64 threads was 1-2.4 GB/s, about 1% of the
+     socket. The search functions had the same IPC, and the same or lower L3 and DRAM fill rates,
+     as at 1 thread. Migrations were about 200 per run.
+   - The per-core slowdown at 64 threads was the clock (2.2-2.8 GHz vs 3.3 GHz for one busy core
+     under the boost governor).
+   - So first-touch placement, smaller working sets and prefetching have no 64-thread-specific
+     gain to collect. Measure IPC and fill rates at both thread counts before trying them.
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
@@ -309,9 +352,25 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
 - **Work outside the cutters of small separators.** Per-call fixed costs of separators with at most
   100 nodes were at most 4 of 60 µs; the rest is enumeration and real initialisation.
 
+- **Fusing a failing search with the growth that follows it.** A proof showed that the failing
+  forward search and the subsequent assimilated growth visit the same nodes in the same order, so
+  one traversal can do both. A check build found 0 mismatches. But each growth adds only about 1.5
+  nodes on average, so fusing saved nothing measurable (pooled 0.988 with an in-place post-separator
+  filter).
+- **Copy-free post-separator chain** (in-place arc filter, sort-free preorder relabelling, only with
+  more than one thread): all graphs faster, memory neutral, but pooled 0.989. That chain is only
+  3.5-7% of the span.
+- **An explicit CSR of the split-node graph** shared by the 8 cutters of a large separator, filled
+  from the implicit enumeration (same visit order). At 1 thread the enumeration got 1% faster and
+  the build ate the gain. At 64 threads the enumeration got 6% slower. The implicit graph reads 4 bytes
+  per arc plus two integer operations; the CSR reads 12. The implicit form is already the compact one.
+- **Cheaper per-cutter state.** Construction proper is under 1% of the critical chain (bound 0.992).
+  The rest is distance searches and geometric orders that the result depends on, and their bounds
+  were 0.973 and 0.984 even if they cost nothing.
+
 ## Experiment Data
 
-After 60 experiments (10 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 70 experiments (10 kept), with bit-identical orders on all instances at 1 and 64 threads:
 
 | Measure | Best vs. original |
 |---|---|
@@ -320,8 +379,9 @@ After 60 experiments (10 kept), with bit-identical orders on all instances at 1 
 | 18M-node validation graph (64 threads) | 150 s → 88 s |
 | Peak memory | 3-17% lower on every instance (validation graph 14.4 GB → 10.1 GB) |
 
-Experiments 51-60 were measurements and memory-limited attempts (items 20-23); none was kept, so the
-numbers are those after 50 experiments.
+Experiments 51-70 were measurements and memory-limited attempts (items 20-28); none was kept, so the
+numbers are those after 50 experiments. Two top-level and critical-path speed-ups (0.955 and 0.962
+pooled) were discarded only for 64-thread peak growth through the schedule (items 21 and 27).
 
 After 40 experiments the 64-thread geomean was 0.56 and the validation graph 89 s. Since then only
 item 17 was kept; experiments 41-50 mostly showed which further concurrency costs peak memory.
