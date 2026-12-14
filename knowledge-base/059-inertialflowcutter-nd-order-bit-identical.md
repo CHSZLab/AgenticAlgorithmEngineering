@@ -323,6 +323,62 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
      there: code layout. Moving the new code into a cold out-of-line helper with internal linkage
      fixed it (item 19).
 
+35. **Select the out arcs of a node with a mask, then add the heads in arc order.**
+   - In the augmenting pseudo-DFS (about 55% of the 1-thread time), the per-arc tests "head not yet
+     seen" and "arc not saturated" were two data-dependent branches, and 60% of all branch misses fell
+     there, about a quarter of the search's cycles.
+   - The heads of a node's out arcs are distinct and the follow test reads only the flow, which the
+     search does not change. So the tests of all out arcs can be evaluated first into a 64-bit mask
+     without branches, and the heads added in arc order from the set bits. The calls and the visit
+     order stay the same by construction. Result: 0.963 at 64 threads and 0.955 at 1 thread, with
+     identical orders.
+   - Earlier rewrites of the same loop that only removed reloads stalled at 0.98. Profile branch
+     misses, not just cycles, before giving up on a hot search.
+
+36. **After that, the search is limited by its work, not by mispredicts.**
+   - The misses that remain come from the two loops whose trip count varies (out arcs per node, selected
+     heads per node). Fixed arc slots with branch-free adds halved the misses but cost 25% more cycles
+     (about 250 instructions more per node). Fixed slots only for the selection removed a third of the
+     misses for 0.4%.
+   - Two compiler pitfalls: GCC compiles a `?:` choice of store address into branches unless the
+     condition is hidden behind an empty `asm`, and without `-mpopcnt` `__builtin_popcount` becomes a
+     library call.
+
+37. **Failing flow searches are set-only, but they are a small share of the work.**
+   - A forward search that does not reach the target leaves predecessors that are never read: a
+     later augmenting path is traced only through nodes added by the search that found the target.
+     After a pierce whose new extra nodes lie outside the other side's reachable set, the failure can be
+     predicted exactly (0 violations in all runs).
+   - Still, on graphs where the cutters run in parallel, 92% of the forward-search time is in searches
+     that reach the target. Each explores tens of thousands of nodes in an order that fixes the flow.
+     The predictable failures are 2-3% of the time, with about 90 nodes per call. The 8 cutters of a
+     separator are balanced too (second slowest within 0-13% of the slowest).
+   - So there is no order-preserving parallel slack left on the separator chain.
+
+38. **A backtrace snapshot must cover explicit `mmap`s and their trims.**
+   - The first snapshot tool registered only malloc-family blocks and saw 128 MB of a 1.1 GB
+     high-water. Large arrays allocated by `mmap` directly were missing. Registering them over-counted
+     (3.7 GB) until front and tail trims for alignment re-keyed the registry entries.
+   - Check that the snapshot sums to the counter's high-water before reading it.
+
+39. **The TBB allocator quantizes the live high-water.**
+   - On one graph the 64-thread high-water took one of three levels 4 MB apart in both the best and
+     candidate binaries. The levels are 1 MB regions of TBB's scalable allocator (task memory per
+     worker): either 4, 8 or 12 are live at the high-water, depending on how many workers have
+     allocated tasks by then.
+   - A change that allocates nothing failed the live-data gate there (z = 3.05 for +4 MB). A real
+     reduction recovered it: in the back-arc permutation, the sort buffer was freed before the
+     result was allocated (-54 MB). The stack was then declared and measured once (0.961 at 64 threads).
+
+40. **Convergence check: where the 64-thread span goes at the end.**
+   - The sequential top-level phase takes 15-43% of the span: checks, copies, three preorder DFS and
+     a biconnected DFS (4-21% together), sorts and splits. Separators on the largest-child chain take
+     47-75% (the root separator alone 13-41%). Dispatch between them takes 3.5-17%.
+   - On average 9-22 of 64 threads are busy. The rest of the span is order-defining sequential work.
+   - The remaining measured sub-bar items (sorted copies taken from the check's own sort, a 4-byte lazy
+     next-arc array in the top-level DFS, a copy-free post-separator chain) bound together at about
+     0.97, less than one noise width below the bar.
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
@@ -424,9 +480,27 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
   The rest is distance searches and geometric orders that the result depends on, and their bounds
   were 0.973 and 0.984 even if they cost nothing.
 
+- **Fully branch-free pseudo-DFS** (fixed arc slots, stop test on every slot, adds through
+  addresses chosen without branches): 56% fewer branch misses, 25% more cycles (item 36).
+- **Parallel growth for failing forward searches**: exact prediction, but bound under 0.5% of the
+  span (item 37).
+
 ## Experiment Data
 
-After 80 experiments (15 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 88 experiments (18 kept), with bit-identical orders on all instances at 1 and 64 threads:
+
+| Measure | Best vs. original |
+|---|---|
+| 64-thread geomean (14 pooled runs) | 0.45 |
+| 1-thread geomean | 0.67 |
+| 18M-node validation graph (64 threads) | 144 s → 72 s |
+| Peak memory | 64 threads: lower on every instance (validation graph 14.6 GB → 8.2 GB); 1 thread: not higher on any instance |
+
+Experiments 81-88: the branch-free selection in the augmenting search, stacked with a live-data
+reduction (items 35 and 39), and a memory-only change that moves the graph arrays into the recursion's entry call (as in item 32). The remaining directions were bounded
+before any code was written (items 36, 37 and 40).
+
+After 80 experiments (15 kept):
 
 | Measure | Best vs. original |
 |---|---|
