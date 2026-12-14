@@ -155,6 +155,36 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
    - Even so, the reference binary itself varies by one MB between runs on one graph. Use at least 3
      runs per variant and count growth only when every candidate run exceeds every reference run.
 
+17. **Overlap independent setup steps of the large separators on the critical chain (-2.4%).**
+   - Measure the parallel critical path first. An in-process sampler (CPU ticks and RSS every 20-50
+     ms) plus phase markers on the same clock showed it here: after the root separator only about 30 of
+     64 threads were busy, and the run waited on a chain of ever smaller separators, each running 8
+     sequential cutters.
+   - Inside each large separator, 11-29% of the time was setup before the cut enumeration. The
+     sequential out-arc/back-arc arrays ran before the geo orders, although the two are independent.
+   - Building the geo orders in a task while the calling thread builds the arc arrays cut the root
+     setup by 25-45%. All 10 graphs got faster (pooled 0.976), and the validation graph too.
+   - Gate the concurrent path on more than one available thread. With one thread there is nothing to
+     overlap, and that path should stay exactly as before (items 18 and 19).
+   - The 64-thread peak RSS was reached late in the recursion, 50-300 MB above the large separators'
+     stage. That is why two arrays being alive together in a large separator did not raise it.
+18. **Argument evaluation order is allocation order.**
+   - Building two large arrays as the two arguments of one call (`std::make_pair(f(), g())`) let GCC
+     evaluate them right to left. The second array was then allocated first, together with its sort
+     temporaries.
+   - The deterministic one-thread peak grew by 1 MB on two graphs (item 16). Moving the task out of
+     the one-thread path did not fix it; computing the arrays in two statements did.
+   - When a refactoring must not change memory, keep the sequence of large allocations, not just
+     their sizes.
+19. **Keep new code out of functions that also hold hot code: cold out-of-line helpers.**
+   - The concurrent setup, inlined into the separator function, made one-thread runs 0.8% slower on
+     all six graphs. The instruction count was the same (+0.008%) and branch misses were +0.35%: code
+     layout, not work.
+   - Moving the task start and wait into `__attribute__((noinline, cold))` helpers brought it back to
+     +0.26%: instructions +0.001%, branch misses +0.10%, and the change was kept.
+   - Allow one such layout retest per change, and check instruction and branch-miss counts before
+     declaring. Do not iterate over layout variants (nop padding, alignment).
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
@@ -204,16 +234,44 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
 - **Back arcs by binary search in existing out-arc ranges** (no extra memory, about 2x faster at the top
   level): rejected because the deterministic one-thread peak grew on two graphs (item 16).
 
+- **More concurrency in the top-level phase.** Some big components there run as tasks on workers.
+  Giving those tasks the phase's per-thread settings shortens the critical path, by up to 127 ms
+  before the core on one graph. Every variant raised the 64-thread peak:
+  - with parallel sorts and small components ordered concurrently: +11-15 MB on four graphs;
+  - with parallel sorts only: +15-30 MB median on three graphs;
+  - with concurrent small components only: +19 MB median on one graph, 7 of 8 runs above the
+    reference's maximum.
+  A memory-only probe with 8 alternating pairs was enough to see this before spending time runs.
+- **Removing more loads and stores from the augmenting search's per-arc loop.** The changes were:
+  - the follow-arc test holds the flow's data pointer, the capacity and the direction by value;
+  - the search copies its callbacks into locals;
+  - the search hands the arc to the new-node callback instead of storing it on every arc.
+  Together these cut 6% of instructions and 2.4% of cycles at one thread, but gave only 1.7% at
+  64 threads, below the bar. At 64 threads this loop is a smaller share of the critical path.
+- **The rest of the large separators' setup and post-processing.** Each piece is worth well under 1%;
+  together, about 1% (pooled 0.989), and one graph's 64-thread peak grew by 36 MB (z = 2.2). The
+  pieces were:
+  - the source and target distance searches of each cutter in parallel (-25-40% cutter init, nothing
+    on the largest separator);
+  - a single-pass arc filter after a separator;
+  - a per-node relabelling instead of relabel plus global counting sort, which was identical in a
+    3000-case randomized test but no faster.
+  What remains on the critical chain is the cutters' enumeration (70-90% of each separator) and the
+  preorder DFS, whose output fixes the relabelling.
+
 ## Experiment Data
 
-After 40 experiments (9 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 50 experiments (10 kept), with bit-identical orders on all instances at 1 and 64 threads:
 
 | Measure | Best vs. original |
 |---|---|
-| 64-thread geomean (14 pooled runs) | 0.56 |
-| 1-thread geomean | 0.70 |
-| 18M-node validation graph (64 threads) | 152 s → 89 s |
-| Peak memory | 3-17% lower on every instance (validation graph 14.5 GB → 10.1 GB) |
+| 64-thread geomean (14 pooled runs) | 0.55 |
+| 1-thread geomean | 0.71 |
+| 18M-node validation graph (64 threads) | 150 s → 88 s |
+| Peak memory | 3-17% lower on every instance (validation graph 14.4 GB → 10.1 GB) |
+
+After 40 experiments the 64-thread geomean was 0.56 and the validation graph 89 s. Since then only
+item 17 was kept; experiments 41-50 mostly showed which further concurrency costs peak memory.
 
 After 30 experiments the 64-thread geomean was 0.62 and the 1-thread geomean 0.86. Since then the
 gains came from the hot search's callbacks (item 13), a stack of two sub-threshold savings (item 14)
