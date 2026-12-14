@@ -185,6 +185,45 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
    - Allow one such layout retest per change, and check instruction and branch-miss counts before
      declaring. Do not iterate over layout variants (nop padding, alignment).
 
+20. **At 64 threads the peak RSS is mostly freed memory kept by the allocator, not live data.**
+   - Counting the live bytes of every category (cutter state, order arrays, queued subgraphs,
+     separator inputs) at the moment of the 64-thread RSS maximum gave 20-120 MB of a 240-1450 MB
+     peak. The rest is memory that glibc's per-thread heaps keep after free: the dynamic mmap
+     threshold moves arrays of up to 32 MiB into the heaps, and each heap keeps free memory at its
+     top and in its holes.
+   - Consequence: a change that only changes *when* threads allocate (faster separators, more
+     concurrency) moves the peak by several percent, up or down, without any new buffer.
+   - Returning the pages of freed arrays (`MADV_DONTNEED` on the block interior before free) cut the
+     peak by 17-34%, but every reuse then faults and zeroes fresh pages: on every free of an array
+     of at least 128 KiB it cost +18% time; only at the destruction of large separators' cutter state
+     (16-437 points per run) it still ate a 4% gain.
+
+21. **Making the critical-path separators faster can raise the 64-thread peak by itself.**
+   - A parallel traversal for a set-only search of the large cutters (same set, no order effect)
+     made all 10 graphs 2-10% faster (pooled 0.962), but two graphs' peaks grew by 17-23 MB (z > 2).
+   - The same traversal without any heap allocation (claimed nodes appended to an existing scratch
+     array, work shared as index ranges) grew the peaks more (+9-11% on two graphs, z > 3). So the
+     growth came from the schedule: when large separators finish sooner, more of the recursion
+     overlaps at the peak (item 20), not from the traversal's buffers.
+   - Check memory with a memory-only probe (8 alternating pairs) before timing such a change.
+
+22. **Model the recursion's parallelism before tuning task spawning.**
+   - A 10 ms CPU sampler plus a counter of separators in flight showed busy threads ≈ 8 × (large
+     separators in flight): each separator runs 8 sequential cutters. One large separator in flight
+     took 18-39% of the 64-thread run, the machine was saturated only 9-21% of the time, and gaps
+     between separators were at most 3% (13% on one unbalanced tree).
+   - So the idle time was the shape of the separator tree, not waits or spawn points, and no change
+     to the task structure could remove it.
+
+23. **Know which parallel paths are deterministic.**
+   - The original code enumerates cuts in parallel only above a size cutoff. A differential test
+     that removed the cutoff produced different orders, and different orders between runs, on four
+     graphs. The pruning compares each cutter with a best score that other threads set at
+     schedule-dependent times, and its bound assumes the smaller side never exceeds half the graph.
+   - The original's 64-thread order therefore equals its 1-thread order by observation, not by
+     construction. Count order matches across all runs (here more than 15,000 runs at 1 and 64
+     threads, no mismatch), and never move work onto that path.
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
@@ -259,9 +298,20 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
   What remains on the critical chain is the cutters' enumeration (70-90% of each separator) and the
   preorder DFS, whose output fixes the relabelling.
 
+- **Pruning dead nodes in the augmenting search.** A node that cannot reach the target set can be
+  skipped without changing the found path. The search visited such nodes for only 0.3-0.8% of its
+  visits (exact live set recomputed for sampled searches), so the cost of the search is its fixed
+  depth-first order, not dead regions.
+- **Preparing several big top-level components one after another on the main thread** with
+  parallel sorts and handing only their recursions to tasks: identical orders and lower peaks on two
+  graphs, but +53 MB (z = 2.9) on the graph with 122 big components, whose remaining preparation now
+  overlapped the largest recursion's peak.
+- **Work outside the cutters of small separators.** Per-call fixed costs of separators with at most
+  100 nodes were at most 4 of 60 µs; the rest is enumeration and real initialisation.
+
 ## Experiment Data
 
-After 50 experiments (10 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 60 experiments (10 kept), with bit-identical orders on all instances at 1 and 64 threads:
 
 | Measure | Best vs. original |
 |---|---|
@@ -269,6 +319,9 @@ After 50 experiments (10 kept), with bit-identical orders on all instances at 1 
 | 1-thread geomean | 0.71 |
 | 18M-node validation graph (64 threads) | 150 s → 88 s |
 | Peak memory | 3-17% lower on every instance (validation graph 14.4 GB → 10.1 GB) |
+
+Experiments 51-60 were measurements and memory-limited attempts (items 20-23); none was kept, so the
+numbers are those after 50 experiments.
 
 After 40 experiments the 64-thread geomean was 0.56 and the validation graph 89 s. Since then only
 item 17 was kept; experiments 41-50 mostly showed which further concurrency costs peak memory.
