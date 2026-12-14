@@ -8,7 +8,8 @@ networks with 0.1 to 7 million nodes. The benchmark is the order step of a publi
 as it is. The metric is the geometric mean of the 64-thread order time relative to the original
 (median of 5 or more alternating runs). Constraints:
 - the order must stay byte-identical for every thread count, 1 thread included;
-- the 1-thread time must not get slower and peak memory must not grow on any instance;
+- the 1-thread time must not get slower and peak memory must not grow on any instance (from experiment
+  74 on, the 64-thread memory gate is decided on live heap data, not peak RSS; see item 29);
 - settings, CLI, file formats and compiler flags stay as they are.
 
 The machine has 64 physical cores. The runs are pinned with taskset, and the baseline, best and candidate binaries alternate.
@@ -267,6 +268,61 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
    - So first-touch placement, smaller working sets and prefetching have no 64-thread-specific
      gain to collect. Measure IPC and fill rates at both thread counts before trying them.
 
+29. **Decide 64-thread memory on an exact live-heap high-water, not on peak RSS.**
+   - With glibc and 64 threads, 55-70% of the peak RSS was freed memory kept in per-thread heaps, and
+     its size followed the schedule (items 20, 21, 27). Peak RSS is a poor proxy for the data in use.
+   - An `LD_PRELOAD` counter measures the data in use without changing the binaries. It wraps the
+     malloc family (`operator new` goes through it) by `malloc_usable_size`, plus explicit anonymous
+     `mmap`s, and updates the maximum on every allocation, so the high-water is exact, not sampled.
+     Also record the live bytes at the RSS peak.
+   - Validate it with A/A pairs before use: two copies of the same binary differed by at most 1 MB
+     (z < 0.7) while their peak RSS differed by -28 and +12 MB. Use alternating pairs and the same rank
+     test as for RSS.
+   - Apply it in both directions: growth needs a live-data increase, and a claimed reduction needs a
+     live-data decrease, because a schedule shift can lower RSS just as it can raise it.
+
+30. **A strict peak-RSS rule can hide a large share of the available speed.**
+   - Three critical-path speed-ups (top-level-only parallel loops, a parallel backward-reachable
+     traversal for large cutters, big components ordered with parallel sorts) had passed the time bar
+     but were discarded only for schedule-induced RSS growth. Under the live-data gate none of them
+     grew the high-water, and together they took the 64-thread geomean from 0.55 to 0.49 of the
+     original, about 8-10%.
+   - Settle the memory metric with the user early, before investing in critical-path work.
+
+31. **Stack a speedup with a real live-data reduction.**
+   - A parallel traversal that had raised peak RSS through the schedule was paired with a change that
+     removes live data at the top of the recursion (item 32). The stack was 0.96 at 64 threads and
+     lowered the live high-water by 6-15% on every instance, so it would have passed even the strict
+     RSS rule. Declare such stacks before measuring and decide them once.
+
+32. **Move arrays into the first dispatch instead of copying them.**
+   - The entry function passed its graph arrays (three per arc, one per node) as lvalues to the first
+     component dispatch, so the dispatch got copies and the originals stayed alive until the whole
+     recursion returned. Passing them with `std::move` removed four copies and 20-25 MB of live data
+     on mid-sized graphs, and lowered the 64-thread peak by 2-11%. Look for by-value parameters fed
+     from lvalues in frames that outlive their callees.
+
+33. **Per-thread parallel flags are lost in worker tasks, and so is everything gated on them.**
+   - The sequential phase enables parallel sorts with a thread-local flag. When a level had several
+     big components, they ran as tasks on workers where the flag was off, so their sorts and the
+     parallel loops gated on the same flag (item 25) ran sequentially: the step before the main
+     recursion took 7-24% of the run on six of ten graphs.
+   - Routing every big component through one call site that re-enables the flag and isolates the work
+     gave 0.955 at 64 threads (up to 0.87 on single graphs), with identical results.
+
+34. **Snapshot the live high-water with allocation-site backtraces.**
+   - A variant of the counter keeps a registry of live blocks of 64 KiB or more with backtraces and
+     snapshots it whenever the high-water grows. Symbolized with `addr2line`, it showed what the
+     high-water consists of: about 40-44% per-cutter state of the separators running concurrently,
+     needed while they run, and a container that outlived its contents.
+   - That container was the vector of small-component records. Their arrays were freed as they were
+     ordered, but the vector itself stayed until the big component's recursion returned: 6-8% of the
+     high-water. Releasing it after its task lowered the high-water by 5-25 MB on seven graphs, at
+     no time cost (kept as a memory-only change).
+   - Its first build was 1% slower at 1 thread on every graph although the changed code never runs
+     there: code layout. Moving the new code into a cold out-of-line helper with internal linkage
+     fixed it (item 19).
+
 ## What Didn't Work
 
 - **Direct out-arc enumeration** (a lambda visitor instead of iterator objects in the pseudo-DFS and
@@ -370,7 +426,19 @@ The machine has 64 physical cores. The runs are pinned with taskset, and the bas
 
 ## Experiment Data
 
-After 70 experiments (10 kept), with bit-identical orders on all instances at 1 and 64 threads:
+After 80 experiments (15 kept), with bit-identical orders on all instances at 1 and 64 threads:
+
+| Measure | Best vs. original |
+|---|---|
+| 64-thread geomean (14 pooled runs) | 0.49 |
+| 1-thread geomean | 0.71 |
+| 18M-node validation graph (64 threads) | 144-150 s → 75 s |
+| Peak memory | 64 threads: 7-30% lower on every instance (validation graph 14.6 GB → 8.3 GB); 1 thread: lower on every instance |
+
+Experiments 71-80 adopted the live-data memory gate (item 29) and recovered the speed-ups that the
+strict peak-RSS rule had blocked (items 30-33), plus two memory reductions (items 32 and 34).
+
+After 70 experiments (10 kept):
 
 | Measure | Best vs. original |
 |---|---|
