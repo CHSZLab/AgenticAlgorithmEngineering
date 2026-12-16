@@ -81,9 +81,36 @@ lost 4.0% by halving throughput. **Decision quality pays only while it is free.*
 | 009 | Degree branch priority | 53.69 | -2.2% | keep |
 | 010 | Strong branching (`VarBranch=3`) | 55.82 | +4.0% | discard |
 | 011 | Ball inequalities, one per node | 56.37 | +5.0% | discard |
+| 012 | Ball inequalities, disjoint packing | 54.73 | +1.9% | discard |
+| 013 | Continuous edge variables | 53.69 | 0.0% | discard |
+| 014 | Warm start, best of five runs | 53.44 | -0.46% | keep |
+| 015 | Integral objective (count each edge once) | 53.35 | -0.17% | keep |
+| 016 | `Symmetry=2` | 53.35 | 0.0% | discard |
+| 017 | Aggressive cuts (`Cuts=2`) | 53.77 | +0.80% | discard |
+| 018 | Aggressive presolve (`Presolve=2`) | 53.46 | +0.20% | discard |
+| 019 | Branch on contested nodes | 54.55 | +2.26% | discard |
+| 020 | One variable per undirected edge | 53.35 | 0.0% | keep (40% smaller model) |
 
 Only 2 of 36 runs closed at baseline and 3 at best, so these are gap reductions
-on instances that mostly stay open.
+on instances that mostly stay open. On a harder tier (n up to 1024, 300 s) the
+same kept changes take the metric from 78.75 to 61.71, a 21.6% reduction, so the
+gains grow rather than shrink with instance size.
+
+### A modelling defect worth checking in your own model
+
+The objective was written as "sum over both edge directions, divided by two".
+That puts the coefficient **0.5** on every edge variable, which stops the solver
+from proving the objective is integer-valued, which in turn stops it rounding a
+fractional lower bound of 7.3 up to 8. Counting each undirected edge once with
+its own weight restores integrality with an identical relaxation. Worth 0.17%
+here only because the bounds were mostly landing on integers anyway, but it is
+free and it costs nothing to get right.
+
+The same double representation also created **two variables per edge** carrying
+identical constraint sets. Removing the reverse copy left the metric identical
+to six decimals, because presolve had been deleting it all along, but shrank the
+model as built by 40% (15362 to 9282 rows). Presolve hides this class of defect
+rather than making it acceptable.
 
 ## What Didn't Work
 
@@ -104,6 +131,25 @@ on instances that mostly stay open.
   because the canonical labelling becomes tied to one particular grouping.
 - **Ball inequalities, one per node (+5.0%)** - valid but unaffordable, see below.
 - **Strong branching (+4.0%)** and **`Heuristics=0` (nil)**, as discussed above.
+- **Branching on contested nodes (+2.26%)**, i.e. adding the warm start's
+  external degree to the degree priority so that nodes on a block boundary are
+  branched first. This was worse than the pure degree priority was better, and
+  the reason is a useful distinction: boundary nodes are where an *improving
+  incumbent* differs, but proving a *bound* means excluding regions, which is
+  done by fixing whatever settles the most objective, contested or not. If the
+  incumbent is already near optimal, a signal tuned for incumbent improvement
+  spends the one working lever on the half of the problem already solved.
+- **`Symmetry=2` changed literally nothing** (identical to six decimals), and
+  the reason is an interaction between two of my own changes. Solvers detect
+  symmetry as automorphisms of the constraint matrix. The orbitope rows tie node
+  index to block index, so the graph's automorphisms stop being matrix
+  automorphisms. Static symmetry breaking and solver symmetry detection are
+  substitutes, not complements; pick the larger group, here k! over 8.
+- **Aggressive presolve (+0.20%)** improved the *arithmetic mean* gap while
+  worsening the *shifted geometric mean*: it helped hopeless instances and hurt
+  near-closing ones. Tuned on mean gap it would have been accepted. The choice
+  of aggregate encodes a preference, and for a tool meant to prove optimality
+  the geometric mean is the honest one.
 
 ## Code Example
 
