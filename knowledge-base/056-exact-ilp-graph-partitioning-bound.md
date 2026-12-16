@@ -1,0 +1,155 @@
+# Proving optimality in exact ILP graph partitioning: attack the bound, not the search
+
+## Problem
+
+Exact k-way balanced graph partitioning with an assignment ILP solved by Gurobi
+(KaHIP's `ilp_exact`). Binary `x_iq` places node `i` in block `q`, binary `e_uv`
+marks a cut edge, linked by `e_uv >= x_uq - x_vq` for every block `q`, with a
+per-block weight bound for balance and `sum_q x_iq = 1`.
+
+Metric: shifted geometric mean of the final MIP gap in percent (shift 1), over
+12 graphs (grid, random geometric, Erdos-Renyi, Barabasi-Albert; n = 100..400)
+times k in {4, 8, 16}, at a 60 s limit and **one thread per solve**, all 36 runs
+in parallel. Lower is better. The shift is what makes the geometric mean usable:
+instances solved to optimality have gap 0, and an unshifted geometric mean
+collapses to 0 as soon as one instance closes.
+
+Starting point: the stock formulation cannot prove optimality on a **36-node**
+grid at k=8 within 300 s.
+
+## What Worked
+
+**First, decide which half of the gap you are fighting.** The gap is
+`(obj - bound) / obj`. Measure both halves before optimizing either. Here the
+incumbent half was already solved and the bound half was hopeless, which
+invalidated most of the obvious ideas:
+
+- On a 10x10 grid at k=4, the incumbent reaches the optimum (cut 20) in seconds
+  while the bound only crawls to 16 in 60 s.
+- The LP relaxation is **vacuous, not weak**, and this is provable by hand:
+  set `x_iq = 1/k` for every node and block. Assignment rows sum to 1, every
+  block carries weight `n/k` and respects both bounds, and
+  `e_uv >= x_uq - x_vq = 0` permits `e = 0`. So the root bound is 0 on *every*
+  instance, for every graph, at every k. Every unit of bound must be
+  manufactured from nothing by cutting planes or branching.
+
+Three changes paid, for a cumulative 17.3% reduction in the metric:
+
+1. **Break the k! block symmetry with packing-orbitope constraints** (-8.0%).
+   Every partition appears k! times, once per block labelling, and branch and
+   bound re-proves each copy. Restrict to one representative: node `i` is barred
+   from every block above `i` (a variable upper bound, free), and block `q` may
+   be used by node `i` only if block `q-1` already holds some node `j < i`.
+   Write the precedence with running prefix sums, `y[i][q] = sum_{j<=i} x[j][q]`,
+   so the matrix grows by O(n*k) nonzeros instead of O(n^2*k).
+
+2. **Warm start from the domain heuristic, relabelled into the canonical
+   representative** (-8.1%). Symmetry breaking is restrictive enough that the
+   solver's own feasibility heuristics stop finding any partition at all: runs
+   with no incumbent went from 0 to 8 of 36. A multilevel partitioner returns a
+   near-optimal cut in milliseconds (incumbent 708 -> 120 on a 20x20 grid at
+   k=16, which is the optimal 4x4 arrangement of 5x5 blocks). The relabelling is
+   essential: an arbitrary labelling is infeasible for the orbitope and is simply
+   rejected.
+
+3. **A static structural branch priority** (-2.2%): set each assignment
+   variable's branch priority to its node degree. Fixing a degree-10 node settles
+   ten edge variables' worth of objective; a degree-2 node settles two.
+
+**The generalizable lesson is about what the binding resource is.** Four
+experiments triangulated it. Taking effort away from the tree (`MIPFocus=3`) cost
+23.8%. Two separate changes that *increased* node throughput substantially
+(disabling heuristics: +11% nodes; dropping the precedence rows: +66% nodes)
+bought 0.03% and -1.2% respectively. The degree priority explored 21% *fewer*
+nodes and won. So the limiting resource was never the number of nodes processed
+but the quality of each branching decision, and a free static structural rule
+beat the solver's default. Yet buying that quality dynamically (strong branching)
+lost 4.0% by halving throughput. **Decision quality pays only while it is free.**
+
+## Experiment Data
+
+| # | Change | Metric | vs. best | Verdict |
+|---|---|---|---|---|
+| 001 | Baseline (stock assignment ILP) | 64.93 | - | baseline |
+| 002 | Packing-orbitope symmetry breaking | 59.72 | -8.0% | keep |
+| 003 | Canonical warm start from the heuristic | 54.87 | -8.1% | keep |
+| 004 | `MIPFocus=3` | 67.95 | +23.8% | discard |
+| 005 | `Heuristics=0` | 54.85 | -0.03% | discard |
+| 006 | Drop precedence rows (orbitope-lite) | 55.51 | +1.2% | discard |
+| 007 | BFS node order for the representative | 73.48 | +33.9% | discard |
+| 008 | Heuristic-block node order | 56.10 | +2.2% | discard |
+| 009 | Degree branch priority | 53.69 | -2.2% | keep |
+| 010 | Strong branching (`VarBranch=3`) | 55.82 | +4.0% | discard |
+| 011 | Ball inequalities, one per node | 56.37 | +5.0% | discard |
+
+Only 2 of 36 runs closed at baseline and 3 at best, so these are gap reductions
+on instances that mostly stay open.
+
+## What Didn't Work
+
+- **`MIPFocus=3` (+23.8%).** The nominally correct setting when the bound is what
+  is missing, and the worst result of the session: it buys root cut passes by
+  giving up tree exploration, and instances proven optimal fell from 3 to 0.
+- **BFS ordering of the canonical representative (+33.9%).** The representative
+  labels blocks by smallest node index, so the numbering decides which partitions
+  are canonical, and aligning it with graph structure looked free. But BFS
+  expands in frontier layers, which in a grid are anti-diagonals, while good grid
+  partitions are axis-aligned squares. A diagonal sweep enters and leaves every
+  block repeatedly. *Locality along BFS layers is the wrong kind of locality*:
+  the representative needs each block to appear as one contiguous run.
+- **Ordering nodes by their heuristic block (+2.2%)**, which makes the warm start
+  exactly canonical. This improved time-to-prove on small instances markedly
+  (37.2 s -> 16.8 s on one) and still lost on the gap metric. Starting in the
+  right basin helps a search that will finish and hurts one that will be cut off,
+  because the canonical labelling becomes tied to one particular grouping.
+- **Ball inequalities, one per node (+5.0%)** - valid but unaffordable, see below.
+- **Strong branching (+4.0%)** and **`Heuristics=0` (nil)**, as discussed above.
+
+## Code Example
+
+A valid inequality family for balanced partitioning, in case it is affordable in
+your setting: for a connected vertex set `S` whose weight exceeds the maximum
+block weight, `S` cannot lie inside one block, and because `G[S]` is connected
+some edge with both ends in `S` must join two blocks:
+
+```
+sum_{(u,v) in E(G[S])} e_uv  >=  1
+```
+
+Grow one such `S` per node by breadth-first search. This cuts off the `x = 1/k`
+point exactly. It is valid by construction (the validity gate re-proved all 14
+independently known optima with identical cut values), but as n overlapping rows
+of ~65 terms it halved node throughput and lost 5%. Overlapping balls are largely
+redundant, so a pairwise disjoint packing is the version worth trying: about k
+rows, each still forcing its own cut edge.
+
+A second observation for high k: with n=400 and k=16 the run ends with `nodes=1`
+and `bound=0` even with cuts present, because the root LP does not finish inside
+the limit, so `ObjBound` never leaves its initial value. Cuts cannot pay where
+the relaxation is not even solved.
+
+## Methodology Notes
+
+- **Guard against a cut that removes the optimum.** An invalid valid-inequality
+  or an over-aggressive symmetry break improves every performance metric and
+  reports a confidently wrong "optimal". Two assertions caught this class: a
+  proven lower bound must never exceed the best incumbent ever seen for that
+  (instance, k), and a proven optimum must never contradict a previously proven
+  one. Accumulate those across *all* versions of the code in a reference file,
+  not just within one run.
+- **Measure the noise band before judging small effects.** With one thread and a
+  fixed seed, repeated sweeps here returned a bit-identical metric to six decimal
+  places, because the incumbent and bound plateau well before the limit. Effects
+  of a few tenths of a percent were therefore real and measurable, and nothing
+  had to be written off as noise.
+- **Do not let a secondary gate become the objective.** A tiny-instance
+  time-to-optimality gate and the gap benchmark disagreed in sign twice. They
+  measure different things; pick one as the metric and keep the other for
+  validity only.
+
+## Environment
+
+C++ with Gurobi 12.0.3, single-threaded solves with a hard `MemLimit` plus an
+address-space `ulimit` so that 36 instances run in parallel without risking the
+machine; peak RSS was only 78 MB per run, so memory never bound. 128 physical
+cores, 755 GB RAM. Graphs of 100 to 400 nodes with average degree 3.6 to 6.0.
