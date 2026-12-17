@@ -278,9 +278,158 @@ the relaxation is not even solved.
   measure different things; pick one as the metric and keep the other for
   validity only.
 
+## Update: the gap has two ends, and one of them was ignored
+
+Experiments 043 to 057 moved the real-world benchmark from a shifted geometric
+mean gap of 34.5% to 26.3% and proved one instance that had never been proved,
+at n = 1589. Almost all of that came from the **incumbent**, after some thirty
+experiments spent entirely on the bound. The bound work produced understanding;
+the incumbent work produced the numbers.
+
+### Diversity is free wherever a procedure keeps the best of several attempts
+
+The warm start ran one preconfiguration of the underlying heuristic at five
+seeds. The obvious hypothesis, that a *stronger* preconfiguration gives a better
+start, is wrong in both directions: against the default, the stronger setting
+won on two instances (139 to 134, 725 to 699) and lost on three (107 to 111,
+807 to 840, 10266 to 10340).
+
+Choosing between them was the wrong question. The procedure keeps the *minimum*
+over its attempts, and a minimum over a union cannot be worse than a minimum
+over either part. Running both and keeping the best found a value below either
+alone. Extending to four preconfigurations under a time cap improved both tiers
+again.
+
+**The general rule: wherever a component already takes the best of several
+attempts, adding alternatives is monotone in quality and costs only time, so the
+engineering question is a budget, not a choice.** Note the limit: more *seeds*
+of the same configuration gave nothing on five probe instances, so the diversity
+that paid was across configurations, not across random restarts.
+
+### A producer that selects on one criterion and a consumer that accepts on another
+
+The warm start selected the lowest cut over all trials and only afterwards
+checked whether the partition was usable. Two consequences, both silent:
+
+1. A cheaper partition that left a block empty displaced a usable one, so the
+   solve began with no starting solution even though good ones had been found.
+2. The heuristic's balance criterion was not identical to the model's capacity
+   bound, so a block could come back one unit over and the solver rejected the
+   entire start.
+
+The second produced the clearest symptom in the session: an instance whose
+heuristic found a perfectly good partition of cut 41 finished reporting **no
+feasible solution at all**. Requiring each trial to satisfy the consumer's
+acceptance condition before it can win the comparison fixed both, and was worth
+7.9% of the real-world metric.
+
+**The general rule: the consumer's acceptance condition belongs inside the
+producer's comparison.** A component that optimises one predicate and is
+accepted under another will eventually hand over something unusable, and the
+failure is invisible because it looks like a hard instance.
+
+### Rounding a tolerance into an integer capacity can delete the tolerance
+
+The capacity bound was `(long)((1 + eps) * ceil(W / k))`. At k = 16 on one
+instance this is `(long)(1.03 * 25) = 25`, exactly the perfect block weight, so
+the 3% allowance vanished entirely and *no* heuristic partition was feasible.
+Repairing an over-capacity partition, moving nodes out of overfull blocks
+cheapest-move-first, is what finally drove the count of runs with no incumbent
+to zero. That matters for interpretation as much as for score: a run with no
+feasible solution reports a 100% gap and is indistinguishable from genuine
+difficulty, so every remaining 100% in a table is only meaningful once that
+count is zero.
+
+### Read what the solver already tells you
+
+`User MIP start violates constraint R10 by 1.0` had been in the solver's output
+for dozens of experiments. Nothing read it. The warm-start health was instead
+being inferred from downstream metrics, which is how a broken start survived so
+long. Grep the solver log for start rejections, cutoffs and numerical warnings
+before theorising.
+
+### Dispatch on the structural feature, not the convenient parameter
+
+Two formulations were selected by a rule on k, fitted on synthetic graphs.
+Forcing either one everywhere loses badly: the pairwise formulation costs the
+synthetic tier 22.9 to 31.7, all of it at a single k. Measured per instance, the
+separating feature is **average degree**, not k: every graph above degree 7.6
+favoured the pairwise model by 12 to 51 gap points, every synthetic instance
+below degree 6.0 favoured the compact one. Switching the rule to density gained
+7.6% on the real tier with the synthetic tier bit-identical.
+
+Two caveats that limit the result and should travel with it: the threshold is
+fitted, with no instance in the evidence between 6.0 and 7.6, so any value in
+that interval fits every measurement; and the tier that is unaffected by
+construction cannot validate it.
+
+### What did not work on the bound, and why it is still worth recording
+
+- **Excluding the empty column from pricing.** With the empty set priced, its
+  score of 0 forces `ObjBound >= 0`, so the certification test `ObjBound <= -mu`
+  is unreachable whenever the cardinality dual is positive, and on one instance
+  that dual was positive in 88 of 98 rounds. Removing the empty column makes
+  certification *possible* and still lost, because the harder pricing problem
+  returns a looser `ObjBound`, which the Lagrangian bound reads directly. The two
+  uses of the pricing model have opposite needs: generation and bounding want an
+  easy problem, certification wants the legal column set. Splitting them, with a
+  reserved slice for one strict attempt at the end, still lost.
+- **A cardinality-aware edge bound** on the pricing problem, `e(B) <= (1/2) sum_v
+  min(deg(v), s-1)`, valid and genuinely tighter than a degeneracy bound, paid
+  nothing. Three separate attempts to strengthen the pricing relaxation all
+  failed, which is the evidence that the pricing relaxation was never the
+  binding constraint.
+- **The missing capacity row.** Adding the pairwise model's capacity constraint
+  to the compact model, `sum_{u in N(v)} w_u (1 - e_uv) <= upper - w_v`, made its
+  bound leave zero for the first time, from 0 to 82 and 0 to 193 on two
+  instances. It still lost, because the regime where it helps is the regime where
+  the other formulation is already dispatched. It does correct the explanation
+  though: the compact relaxation is vacuous partly because of a missing row, not
+  only because of symmetry. Necessary, not sufficient.
+
+### Process lessons that cost real time
+
+- **A build script that exits 0 is not a build that succeeded.** A LaTeX package
+  added to fix a layout warning was not installed; the build failed and produced
+  nothing, while the generator still exited 0. Four experiments were reported
+  with a page count and a warning count read from a stale artifact and a failed
+  log. Verify the artifact and its freshness, not a proxy.
+- **Re-run a verification, do not cite it.** A patch series was verified to
+  rebuild the shipped file byte-for-byte at ten patches, silently stopped doing
+  so when infrastructure commits that improved no metric were committed without
+  being exported, and the stale claim was repeated for nine experiments. Export a
+  patch for every commit that stays in the lineage, including correctness and
+  infrastructure commits a later accepted change depends on.
+- **A probe locates a mechanism; only the full benchmark decides.** A change that
+  improved no incumbent on five instances improved the full tier by 1.8%, and a
+  change that looked neutral on probes regressed the primary tier by 3.8% while
+  improving the secondary one. Probe to find out *why*, measure to find out
+  *whether*.
+- **Chase the diagnostic counter, not the headline.** The regression above was
+  worth more than its verdict because of a secondary count, runs finishing with
+  no incumbent, which rose from one to two. A better heuristic cannot cause that,
+  so the number proved the selection logic was broken rather than the idea.
+
+### Correcting two claims made earlier in this entry's session
+
+Both errors have the same shape: **an incumbent was treated as an optimum.**
+
+- The set-partitioning relaxation was reported tight because its LP equalled the
+  incumbent on five instances at k = 4. At k = 16 it appeared to have a 3.7% gap
+  against an "optimum" of 100 that was merely the best known solution. A better
+  heuristic then found 97, which was proved optimal, and the LP value of 96.33
+  rounds up to exactly that. The relaxation is far tighter than the correction
+  claimed; where the optimum is genuinely unknown, no statement about tightness
+  can be made at all.
+- A gap metric computed as `|obj - bound| / obj` only when `obj > 0` records a
+  proven cut of zero as a gap of 100, the worst possible value for the best
+  possible outcome.
+
 ## Environment
 
 C++ with Gurobi 12.0.3, single-threaded solves with a hard `MemLimit` plus an
 address-space `ulimit` so that 36 instances run in parallel without risking the
 machine; peak RSS was only 78 MB per run, so memory never bound. 128 physical
-cores, 755 GB RAM. Graphs of 100 to 400 nodes with average degree 3.6 to 6.0.
+cores, 755 GB RAM. Graphs of 100 to 400 nodes with average degree 3.6 to 6.0 for the fast
+tier, plus a real-world tier of 14 graphs from 62 to 4096 nodes and average
+degree 3.5 to 43.3.
