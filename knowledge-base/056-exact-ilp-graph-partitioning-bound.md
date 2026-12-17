@@ -90,11 +90,38 @@ lost 4.0% by halving throughput. **Decision quality pays only while it is free.*
 | 018 | Aggressive presolve (`Presolve=2`) | 53.46 | +0.20% | discard |
 | 019 | Branch on contested nodes | 54.55 | +2.26% | discard |
 | 020 | One variable per undirected edge | 53.35 | 0.0% | keep (40% smaller model) |
+| 021 | Up branch first (`BranchDir=1`) | 53.85 | +0.93% | discard |
+| 022 | Warm start from the strong preset | 54.03 | +1.27% | discard |
+| 023 | Precedence rows only for k >= 8 | 53.78 | +0.82% | discard |
+| 024 | Valid quotient bound `cut >= k-c` | 53.04 | -0.58% fast, **+2.04% hard** | discard (failed scaling) |
 
 Only 2 of 36 runs closed at baseline and 3 at best, so these are gap reductions
 on instances that mostly stay open. On a harder tier (n up to 1024, 300 s) the
 same kept changes take the metric from 78.75 to 61.71, a 21.6% reduction, so the
 gains grow rather than shrink with instance size.
+
+### The single most important methodological result: use two instance sizes
+
+A valid, one-row lower bound (contract each block; a graph with `c` components
+split into `k` non-empty blocks needs at least `k - c` cut edges, so
+`cut >= sum of the (k-c) lightest weights`) **gained 0.58% on instances of
+100-400 nodes and lost 2.04% on instances of 500-1024 nodes.** A bisection over
+the accepted stack located it unambiguously, with every measurement reproducible
+to six decimal places.
+
+The mechanism generalises. The bound's strength is about `k`, which is a real
+fraction of a single-digit bound on a small instance and negligible on a large
+one, while its side effects do not shrink: a redundant row on the objective
+still gives presolve something to propagate and still changes the basis the root
+LP starts from. **A change whose benefit shrinks with instance size while its
+side effects do not is exactly what a single-tier benchmark ships by mistake.**
+Run a second, larger tier and let it veto, even when it costs iteration speed.
+
+The same two-tier discipline caught two further cases where a small-instance
+gate and the real benchmark disagreed *in sign* (experiments 008 and 023). Time
+to prove optimality on instances that close and gap reached on instances that do
+not are different objectives; pick one as the metric and demote the other to a
+validity check.
 
 ### A modelling defect worth checking in your own model
 
