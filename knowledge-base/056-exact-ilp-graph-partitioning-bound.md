@@ -123,6 +123,64 @@ to prove optimality on instances that close and gap reached on instances that do
 not are different objectives; pick one as the metric and demote the other to a
 validity check.
 
+
+### The decisive result: change the variables, not the rows
+
+Everything above tunes a formulation whose LP relaxation is worth **exactly 0**
+on every instance, because `x_iq = 1/k` satisfies every row at no cost. Twenty-six
+experiments on that model bought 17.8%; replacing the model bought far more.
+
+Two replacements were tried.
+
+**Clique / same-block model.** `y_uv = 1` iff u and v share a block. No block is
+ever named, so the `k!` symmetry does not exist, and transitivity plus balance
+forbid the all-together point. It proved instances the assignment model never
+proved at any point (a 25-node grid at k=8 and k=16: never, versus 0.82 s and
+0.009 s). It costs `n(n-1)/2` variables, so it loses on large graphs at low k.
+Dispatching on k (clique from k=8) beat **both** models on **both** tiers:
+
+| | small tier | large tier |
+|---|---|---|
+| always assign | 53.35 | 61.68 |
+| always clique | 38.93 | 81.77 |
+| **dispatch on k** | **31.28** | **57.53** |
+
+The crossover follows from `k!` against `n^2` and is known before measuring, so
+this is not a fitted threshold — contrast an `n/k` threshold fitted to 36 runs,
+which regressed and was discarded.
+
+**Dantzig-Wolfe / set partitioning, and this is the one that matters.** A
+variable is a whole feasible block; the master picks k of them covering each node
+once; blocks are priced on demand by maximising `sum_v (pi_v - deg(v)/2) z_v +
+e(B)` under a knapsack constraint. **This relaxation is tight.** On four real
+graphs the master LP equalled the incumbent exactly (37, 107, 139, 807), and
+where the pricing terminated the optimum was *proved from the bound alone, with
+no partitioning search*.
+
+The practical consequence is a different bottleneck. Proving optimality stops
+being "search a huge tree" and becomes "solve the pricing problem to a proven
+bound", which is a far smaller problem than the one it certifies. Two notes for
+anyone building this:
+
+- **Certification needs the pricing problem bounded, not solved.** `ObjBound` is
+  an upper bound on the best score, so `-ObjBound - mu` lower-bounds the least
+  reduced cost; if that is nonnegative, no improving column exists whatever the
+  pricing MIP did about finding one. Requiring `OPTIMAL` status discards most
+  certificates.
+- **Price greedily, certify exactly.** Growing a block from each seed by best
+  marginal supplies most columns for most rounds at a fraction of the cost. Seed
+  from *every* node: a block can be profitable when no single node is, because
+  the internal-edge term needs two nodes, and requiring a profitable seed finds
+  nothing on the first round.
+
+### A caution about reporting "largest instance proven"
+
+A graph with many components is proven trivially: if the components pack into k
+balanced blocks the cut is 0, the heuristic finds it and the bound of 0 meets it
+in milliseconds with zero search nodes. One instance in this session (n = 1589,
+396 components) is "proven" that way and says nothing about solver power, while
+the honest nontrivial frontier was n = 62. Always report which kind you have.
+
 ### A modelling defect worth checking in your own model
 
 The objective was written as "sum over both edge directions, divided by two".
