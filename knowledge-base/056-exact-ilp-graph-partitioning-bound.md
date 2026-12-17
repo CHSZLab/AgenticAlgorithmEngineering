@@ -425,6 +425,64 @@ Both errors have the same shape: **an incumbent was treated as an optimum.**
   proven cut of zero as a gap of 100, the worst possible value for the best
   possible outcome.
 
+## A finding recorded against a component expires when that component is replaced
+
+This is the most transferable result of the session, and it was sitting unused
+for thirty experiments.
+
+Twenty early experiments tuned solver parameters against the first formulation.
+One of them rejected an emphasis setting decisively, at 67.95 against 54.87, and
+that rejection was then carried forward as though it were a fact about the
+problem. It was a fact about **that model**, which was the only model at the
+time. The session afterwards replaced its central formulation twice without
+revisiting any of those twenty results.
+
+Re-measured on the formulation that now solves most instances, **every** nonzero
+value of the rejected parameter beat the default, on both tiers: 22.678 to 22.063
+and 22.182 on one, 26.276 to 25.853, 25.626 and 25.736 on the other. The setting
+adopted is worth 2.5% of the real-world metric, and nothing about it was hard;
+it had simply been ruled out on evidence that no longer applied.
+
+**The general rule: when a component is replaced, every conclusion measured
+against the old one becomes unsupported, and the backlog of those conclusions is
+worth re-testing before inventing anything new.** A rejection is cheaper to
+re-test than a new idea is to invent, so this backlog is the highest-value queue
+in a long session. Clearing the remaining three parameters produced no further
+reversal that survived both tiers, which is itself the useful bound on the idea:
+one reversal in four re-tests, and the one that reversed was worth more than
+several experiments of original work.
+
+Two details from that sweep are worth keeping separately:
+
+- **A bit-identical metric is information, not a null result.** Setting cuts to
+  aggressive changed nothing to six decimals, because the emphasis setting
+  already adopted raises cut generation on its own. The two knobs are not
+  independent, so their effects must not be read as separable.
+- **A measured property of a model is not a property of the problem.** Turning
+  cuts off was once worth only 1.87%, which was reported as a property of this
+  problem. On a model whose relaxation is vacuous there is nothing for cuts to
+  tighten, so that number described the model. On the current formulation,
+  turning cuts off costs 2.9%.
+- **The one rejection that held, held for a stated reason.** Symmetry detection
+  remains neutral, because the current formulation has no block symmetry by
+  construction. A conclusion backed by an argument about the model survives the
+  model being replaced; a conclusion backed only by a measurement does not.
+
+## When two benchmark tiers disagree, say which you optimised
+
+Three times in this session a change won one tier and lost the other by under a
+percent: an emphasis setting (one tier preferring 1, the other 2), a presolve
+setting (winning the synthetic tier at 22.050 against 22.182, losing the
+real-world tier at 25.717 against 25.626), and a warm-start change. These are not
+noise, since both tiers here repeat bit-identically, and no amount of further
+measurement resolves them.
+
+What worked was to treat the choice as a judgement and record it as one: adopt
+for the tier that matches the stated objective, state the other tier's
+preference and its size, and discard outright when the net is a wash rather than
+carry a non-default parameter for nothing. The failure mode to avoid is picking
+the tier that happens to favour the change and reporting a clean win.
+
 ## Environment
 
 C++ with Gurobi 12.0.3, single-threaded solves with a hard `MemLimit` plus an
