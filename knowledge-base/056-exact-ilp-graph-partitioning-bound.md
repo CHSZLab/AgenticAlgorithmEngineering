@@ -591,3 +591,144 @@ machine; peak RSS was only 78 MB per run, so memory never bound. 128 physical
 cores, 755 GB RAM. Graphs of 100 to 400 nodes with average degree 3.6 to 6.0 for the fast
 tier, plus a real-world tier of 14 graphs from 62 to 4096 nodes and average
 degree 3.5 to 43.3.
+
+## A component can matter enormously and still be tuned wrong
+
+The largest single gain of this session, five percent of the real-world
+metric, came from a discarded experiment's control rather than from any
+hypothesis.
+
+The sequence is worth copying. A set of constraint rows is seeded into the
+model before solving, with a budget on how many. Asking whether the budget was
+right, the sweep said no: a larger budget was worse, a smaller one no better,
+the inherited value already best. That is a discard. But the same sweep
+included a control, the budget set to zero, and removing the rows entirely cost
+**23.7%** of the metric.
+
+Those two facts together say something neither says alone. The component
+carries a quarter of the metric, and its size is already right, so the only
+remaining degree of freedom is **how it allocates what it spends**. That
+question had not been asked in seventy-six experiments. The loop walked nodes
+in index order and stopped when the budget ran out, so on the instances where
+the budget actually truncated, the first third of the nodes received every row
+belonging to them and the rest received none. Spending the same number of rows
+as a per-node quota was worth 5.0%; letting each node keep a fixed share of its
+own candidate rows, so the hubs get proportionally more, was worth a further
+2.1%.
+
+General form: **when an ablation shows a component matters and a sweep shows
+its size is right, examine how it allocates.** An arbitrary allocation inside a
+valuable component is the most likely place for a large gain to be hiding, and
+nothing in the metric points at it, because the component is already working.
+
+## Where a constraint enters matters more than how many of them there are
+
+The same inequality family is used in two places in this solver: some rows are
+seeded into the model before the first relaxation, others are separated by a
+callback during the search. Both were measured by ablation in the same session.
+
+- Crippling the callback's separation, to one cut per call over two candidate
+  partners, cost **one unit of bound out of 358**.
+- Removing the seeded rows cost **23.7% of the whole metric**.
+
+Same mathematics, opposite leverage. A seeded row is present before the first
+relaxation is solved and therefore shapes what the root cut loop builds on; a
+separated row arrives afterwards and can only trim what that loop has already
+produced. If a formulation offers both routes for the same family, the early
+route is where the value is, and an experiment that tunes the late route can
+look like a test of the family when it is not.
+
+Earliness is necessary and not sufficient: a counting bound seeded just as
+early bought nothing at all, because the solver derived it unaided. The
+question to ask of a seeded row is whether the solver would have found it.
+
+## A starvation control separates an exhausted mechanism from an unwired knob
+
+Three experiments in a row produced readings identical to six digits, and the
+cause was different each time: a constant swept on a code path the bound does
+not come from, a new separator placed after a `return` and therefore never
+executed, and finally a mechanism genuinely saturated at its default.
+
+Identical readings cannot distinguish these. What distinguishes them costs one
+run: **set the knob to a value that must hurt.** If the metric moves, the knob
+is wired and the mechanism is saturated; if it does not, the knob is not
+reaching the code. Starving the separator moved the bound by one unit, proving
+both that the wiring worked and that the mechanism was nearly irrelevant;
+restricting the root cut rounds moved it by thirteen, proving that mechanism
+real but already saturated.
+
+Corollary, learned the expensive way: **when a change moves nothing at all,
+suspect first that it did not run.** Read the control flow of a callback before
+extending it. In one of these cases a routine already existed, thirty lines
+above the edit, doing exactly what the new code was meant to add.
+
+## A derivation about one element of a set is not a derivation about the set
+
+A clean argument said which rows to prioritise. The constraint is
+`y_uw + y_wv - y_uv <= 1`; when the outer pair is non-adjacent, `y_uv` carries
+no objective, so the row is satisfied for free by raising it, which is the very
+mechanism that makes this relaxation vacuous. Rows on triangles couple three
+variables that all carry objective. Prioritise the triangles.
+
+It lost half the bound on the densest instance, 3350 down to 1681.
+
+The argument is correct about one row in isolation and wrong about a set of
+them, because the free variable appears in many rows at once: raising it to
+satisfy one violates others, so the weakness does not compose and the
+open-wedge rows constrain a great deal collectively. The prioritisation also
+quietly undid a measured result from two experiments earlier, since on a
+clustered graph the triangles sit in the dense neighbourhoods and taking them
+first reconcentrates the budget that spreading had just improved.
+
+**When a derivation contradicts a measurement, the measurement is the thing
+that was actually observed.** Three failures in this session share this shape:
+locally correct analysis, globally wrong conclusion, each overturned by one
+cheap ablation.
+
+## Close a subsystem by naming the knobs tried, not the subsystem
+
+After cut aggressiveness, separator reach and root-round count all saturated on
+one formulation, the session recorded the subsystem as closed and stated that
+its bound was what the formulation yields. Two experiments later the same bound
+rose from 358 to 554, with no new cuts and no new formulation, by spending the
+same rows in a different place.
+
+What had saturated was the cut machinery proper. The allocation of the seeded
+rows was a fourth knob in the same subsystem that the enumeration had missed.
+Recording a subsystem as closed is still worth doing, because it prevents
+re-entry, but the claim should name the knobs actually tried: the enumeration
+is never known to be complete.
+
+## Constants that were picked and never measured have no prompt for revisiting
+
+A finding gets revisited when something it depended on changes. A fitted
+constant gets revisited because it was fitted. **A value chosen once and never
+measured has neither prompt**, and can survive an entire session.
+
+The share of the time budget given to the warm-start heuristic was set when the
+warm start was first added and inherited for seventy-three experiments,
+including several that tuned the machinery directly around it. Measured, it was
+five times larger than needed. A quarter share read identically to a tenth,
+which proved the cap was not binding at the inherited value, so the gain was
+the search phase recovering time the heuristic never used.
+
+Two practical notes. Audit such constants by asking which were ever the subject
+of an experiment, not which look suspicious. And when cutting a heuristic's
+budget, check the safety property explicitly: a run left with no feasible
+solution shows up in an aggregate gap as difficulty, not as failure.
+
+## Standing after eighty experiments
+
+| tier | baseline | best | change |
+|---|---|---|---|
+| synthetic, n <= 400, 60 s limit | 64.93 | 21.73 | **-66.5%** |
+| real-world, n <= 4096, 300 s limit | 34.49 | 23.54 | **-31.8%** |
+
+Twenty-two changes kept of eighty tested. Most of the real-world gain came from
+four places: a hybrid that spends part of the budget deriving a proven floor
+from a Dantzig-Wolfe relaxation before branch and bound starts, a pairwise
+formulation used wherever the assignment one is hopeless, a warm start that
+offers the solver only partitions its own model accepts, and the allocation of
+the seeded constraint rows described above. The proven frontier moved much less
+than the gap did, from four instances to five, and the honest summary is that
+quality improved far more than reach.
