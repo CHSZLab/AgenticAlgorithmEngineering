@@ -717,7 +717,7 @@ of an experiment, not which look suspicious. And when cutting a heuristic's
 budget, check the safety property explicitly: a run left with no feasible
 solution shows up in an aggregate gap as difficulty, not as failure.
 
-## Standing after eighty experiments
+## Standing after eighty experiments (superseded below)
 
 | tier | baseline | best | change |
 |---|---|---|---|
@@ -858,3 +858,141 @@ change that followed them was the largest of the stretch.
 **Periodically re-derive what actually blocks the goal.** A proxy that has been
 improving for twenty experiments is the most comfortable place to keep working
 and not necessarily the place where the goal is lost.
+
+## A regression gate covers the paths its cases exercise, and says nothing about a new one
+
+Fourteen instances of known optimum had passed after every change for ninety
+experiments, so the gate had become the thing I trusted before believing a
+number. Then a branch-and-price search was added, and three separate defects in
+it each produced a lower bound *above* the optimum: a tree that reported 259
+against an optimum of 252, a node bound taken from an unconverged restricted
+master (an upper bound on that node's relaxation, never a lower one), and an
+infeasible master read as an empty subtree when a merge branch had merely
+switched off both singletons. The gate passed 14 of 14 through all three,
+because its instances are small enough that the new code path is never reached.
+
+What exposed the first defect was checking one instance whose incumbent was
+known from an earlier run, by hand, against the bound being claimed.
+
+The lesson is not that the gate was badly chosen. It is that a regression gate
+is evidence about the paths its cases exercise, and a new search procedure is by
+construction a path none of them exercised. Adding one means adding its own
+adversarial check at the same time: force the new path on with a deliberately
+wide trigger so the existing cases do reach it, and confirm the known answers
+survive. Doing that afterwards, on the next change, is doing it too late. A
+bound above a known optimum is the one error class that cannot be caught by
+reading the bound logic, because in all three cases the bound logic was right
+and its surrounding bookkeeping was wrong.
+
+## Two phases sharing a budget are not two independent consumers of it
+
+A floor phase was given a fixed thirty percent of the time limit, and the figure
+looked like an obvious thing to tune. Both directions were tried on the same
+instance. Extending the floor while its bound was still climbing cost that
+instance 2.78 to 4.44. Stopping the floor once its bound had stalled, handing
+the remainder to the search, cost the same instance 2.78 to 5.56.
+
+Both lost because the floor phase's output is an *input* to the search, handed
+over as a row. Time moved out of the floor does not arrive at the search as
+extra time; it arrives as extra time and a weaker row. On that instance the
+floor fell from 157 to 153 and the search, with forty more seconds, returned a
+worse bound than it had with four more units of floor. A split between phases
+that feed each other is not a split between competing consumers, and a knob that
+loses in both directions is at a local optimum and should be left alone.
+
+## A trigger reading "still improving" selects the phase that is losing
+
+The extension above fired when the bound had improved recently, which sounded
+like evidence that continuing was worthwhile. It is first of all evidence that
+the phase has *not converged*, and on this problem the instances where the floor
+phase has not converged are precisely the ones where it is the weaker of the two
+ends and the search earns the bound. So the rule spent more time on the losing
+phase exactly where the other was winning, and the one instance it helped was
+the one whose floor was genuinely productive.
+
+Checking which cases a condition fires on, rather than only that it fires, would
+have inverted the prediction before the experiment ran. "Still improving" and
+"worth continuing" are different propositions, and on a two-phase method they
+can be anti-correlated.
+
+## A change can improve most cases and still be correctly rejected
+
+One experiment improved seven of forty two instances and harmed three, and lost.
+The objective is a shifted geometric mean of percentage gaps, which treats a
+doubling from 2.78 to 5.56 as a far larger move than a fall from 97.6 to 95.1.
+The metric therefore pays most for protecting cases that are nearly solved and
+almost nothing for progress on hopeless ones.
+
+For a session whose aim is proofs that weighting is the right one, and the
+verdict stands. But it is worth knowing explicitly rather than discovering it
+through a surprising rejection, because it tells you which changes can ever win:
+on this objective, a change that trades a near-proof for broad improvement
+elsewhere is unwinnable however many cases it helps. State what the aggregate
+rewards before reading a per-case table, or the table will look like it
+contradicts the verdict.
+
+## An objective row propagates nothing when it pins no variable
+
+Asking the decision question instead of the optimisation one, by adding a row
+stating the cut is at most one below the incumbent, is a strong technique and
+did nothing here: it fired on two of forty two runs and settled neither. The
+reason generalises. Propagation pays on a row that pins variables, and this
+objective is a sum over hundreds of unit-coefficient edge terms, so bounding it
+below a threshold forbids no individual assignment and leaves nothing to deduce.
+The technique belongs where the objective is tight over few variables. Sixty
+four more explored nodes was the whole of the benefit.
+
+## Instrumentation can freeze without lying
+
+Two readings nearly became results. A reported `runtime` field was assigned
+inside the pricing loop, so it froze when that loop ended and a subsequent phase
+that consumed 223 seconds appeared to cost zero; only `/usr/bin/time` showed the
+301 seconds actually elapsed. Separately, a guard script re-aggregates the
+previous run's logs before a new run overwrites them, so grepping a summary
+early returns the *last* experiment's number, correctly formatted and entirely
+wrong for the question being asked.
+
+Neither was caught by reasoning. Both were caught by an independent measurement
+and by waiting for a completion marker. When a number will decide whether a
+change is kept, it is worth asking what would have to be true for the instrument
+to be reporting a stale or partial value, and checking that cheaply, before the
+number enters a table.
+
+## Keep per-case measurements, not only the aggregate
+
+For most of this session a tier run produced one number and overwrote the
+per-case logs. A one percent regression then had to be re-run to discover that
+it came from two cases out of forty two, one of which the change had plainly
+improved. The diff between two per-case tables located the mechanism in one
+reading; the aggregate alone could not have, at any length.
+
+Snapshot the per-case results after every benchmark. The cost is a directory
+copy, and the alternative is paying for a second full run whenever a result is
+surprising, which is exactly when understanding it matters most.
+
+## Standing after ninety nine experiments
+
+Twenty three changes accepted of ninety nine tried, thirty patches. The
+geometric mean gap falls from 64.93 to 21.73 on the fast synthetic tier and from
+34.49 to 23.02 on the real-world tier, with five of forty two real instances
+proved optimal.
+
+What is now settled by measurement rather than left open:
+
+- Both label-based relaxations are vacuous on these graphs. Every node
+  fractionally in every block satisfies each row with nothing cut, so the root
+  bound is zero on every instance at every k, by hand and not by experiment.
+- The Dantzig-Wolfe relaxation is tight. On the instance nearest a proof it
+  certifies at 250.76 against an optimum of at most 252, which also proves that
+  no further column generation can close that instance.
+- Branching in the master, by Ryan and Foster's rule, is therefore the only
+  remaining remedy there, and it costs about fifteen seconds a node: 223 seconds
+  buys fifteen nodes where a proof needs a tree of another order. Correct, and
+  irreconcilable with a 300 second budget.
+- The time split between the two phases is at a local optimum, losing in both
+  directions, for the reason given above.
+- Closed with the knobs named: cut machinery on the pairwise path (separation
+  frequency, cut budget, violation threshold, seed allocation), Gurobi's
+  symmetry detection, cuts, presolve, heuristics, and the LP algorithm, where
+  barrier costs one instance fifteen points of gap because the basis every later
+  node needs has to be recovered by crossover.
