@@ -722,9 +722,9 @@ solution shows up in an aggregate gap as difficulty, not as failure.
 | tier | baseline | best | change |
 |---|---|---|---|
 | synthetic, n <= 400, 60 s limit | 64.93 | 21.73 | **-66.5%** |
-| real-world, n <= 4096, 300 s limit | 34.49 | 23.54 | **-31.8%** |
+| real-world, n <= 4096, 300 s limit | 34.49 | 23.03 | **-33.2%** |
 
-Twenty-two changes kept of eighty tested. Most of the real-world gain came from
+Twenty-three changes kept of ninety tested. Most of the real-world gain came from
 four places: a hybrid that spends part of the budget deriving a proven floor
 from a Dantzig-Wolfe relaxation before branch and bound starts, a pairwise
 formulation used wherever the assignment one is hopeless, a warm start that
@@ -732,3 +732,129 @@ offers the solver only partitions its own model accepts, and the allocation of
 the seeded constraint rows described above. The proven frontier moved much less
 than the gap did, from four instances to five, and the honest summary is that
 quality improved far more than reach.
+
+## Measure the measuring instrument before trusting a small margin
+
+Eighty experiments in, a change that added one line of output and two clock
+reads moved the primary metric by **0.13%**. The same binary run twice differs
+by **0.007%**.
+
+The cause is systematic rather than random. One phase of this solver is
+budgeted on wall clock, deliberately, because accumulating only the solver's
+own reported runtimes let it overrun the limit it was given. A single flush per
+run therefore changes how many pricing rounds fit in the slice, which changes
+the column pool, which changes the result. So the tier is reproducible for a
+fixed binary and comparable across binaries only above roughly a fifth of a
+percent.
+
+Three consequences worth carrying into any session:
+
+- **Differences below the band are inconclusive**, not small improvements. The
+  very next experiment produced a 0.006% difference that would otherwise have
+  been recorded as a win.
+- **"Reproducible to six digits" is a claim about repeated runs, not about
+  comparisons.** Both are true here and only one of them is what a verdict
+  rests on, and for twenty experiments the distinction was being used wrongly.
+- **Measure each tier's own band.** The synthetic tier here reproduces
+  *exactly*, twice to six digits, so a 0.34% difference on it is a real effect;
+  the real tier, with five times the budget, is the noisier of the two. The
+  intuition that a longer benchmark is a steadier one was simply wrong, because
+  what makes it noisy is the wall-clock phase, not the length.
+
+A related bookkeeping trap: a metric that is carried forward rather than
+re-measured, because an experiment was judged on another tier, is
+indistinguishable from one that was measured. Seven entries here cited a
+synthetic figure belonging to an earlier commit before an unrelated re-run
+exposed it. **Mark a carried number as carried.**
+
+## A wasted resource is not an opportunity until something is waiting for it
+
+Instrumenting the budget split revealed that when the bound-deriving phase
+finishes early, the remainder is handed to neither phase: one run certified in
+2.4 seconds of a 90 second slice and the search was still given only its fixed
+share, so the run used 212 seconds of its 300.
+
+Fixing it changed nothing measurable, and the per-instance check says why: the
+runs that finish early are the easy ones, which prove optimality inside the
+reduced share anyway. The waste was real and sat precisely where nothing needed
+it.
+
+This happened twice in three experiments. **Finding that a resource is wasted
+says nothing about whether anything was waiting for it**, and the appealing
+next step, fixing the waste and claiming the fix, is wrong both times.
+
+## A component's own output is not the objective
+
+Within the bound-deriving phase, only one part produces a bound, and it runs
+only once the cheap part goes dry, which on most instances never happens: 24 of
+42 runs spent their entire slice and reported no bound at all. Capping the
+cheap part worked exactly as intended. Bounds became more numerous, 18 of 42 to
+22, and markedly better, with new values of 640, 367 and 278 where the previous
+best below the maximum was 277.
+
+The primary metric got **2.9% worse**, and one instance accounted for most of
+it: a stronger bound is a stronger row in the model that consumes it, and there
+the constrained search reached exactly the floor it was given where the
+unconstrained one had found far more.
+
+I had chosen the component's own output, bound count and bound quality, as the
+signal to optimise, because that is what the component produces. Both targets
+were hit and the objective lost. Had the experiment stopped at the component's
+metric it would have shipped a regression labelled a success.
+
+Related and equally transferable: **a provably valid lower-bound row is not
+reliably helpful.** Removing it costs 0.93% across the tier, so it prunes on
+most instances; on one instance it has now twice destroyed several hundred units
+of bound, once as a counting row and once as a stronger floor. Validity and
+strength do not predict which happens.
+
+## Ask for a different source, not more of the same
+
+Two consecutive refutations shared a shape that only became visible from the
+experiment that followed them.
+
+Every partition this solver produced came from one heuristic, run 48 times with
+different seeds and preconfigurations. On the instance nearest a proof it
+plateaued at 259 while 255 was known to exist. Two experiments then asked for
+more of it: spread the trials across more preconfigurations, and raise the
+solver's own feasibility effort. Interleaving lost 0.34%, and the feasibility
+effort was identical at ten times the default, at the default, and switched off
+entirely, which a starvation control confirmed rather than a null reading.
+
+The third experiment asked for a *different* source. The column generation pool
+already held feasible blocks; its master's rows already defined a partition; so
+solving that master over its own columns as an integer program assembles a
+partition rather than searching for one. It returned **253** at the first
+attempt, beating the 48 trials (259), a full search of the pairwise model (254)
+and the hybrid at four times the budget (255), and it cut that instance's gap
+from 3.09% to 0.79%. On another instance the assembled partition meets the
+bound the same phase proved, so optimality now follows with **zero search
+nodes**.
+
+The generalisable form: when a producer plateaus, count how many genuinely
+distinct producers the system has. Breadth within one source, and more effort
+spent on one source, are the same request. Note also the cost asymmetry: the
+principled fix for the underlying weakness, a relaxation degenerate under block
+relabelling, is branch and price and amounts to a rewrite, while this reuses a
+pool that was already being built and spends ten seconds on a small integer
+program.
+
+## Optimise the objective, not the proxy you can move
+
+After twenty experiments of steady progress the gap had fallen by nearly a
+third while the number of instances *proved* had not moved at all. Gap is what
+the harness measures; proofs are what the work is for.
+
+Stopping to ask what blocked the nearest instances was worth more than another
+sweep. Re-running the three closest at four times the budget showed that their
+incumbents were not optimal, which relocated the problem from the bound, where
+roughly fifteen experiments had been spent, to the incumbent. Tracing the
+phases on one of them then relocated it again: the search explored 575 nodes in
+210 seconds at about 900 simplex iterations a node, so neither end moved
+because a single relaxation is expensive, not because any mechanism was
+missing. Three diagnostics in a row each overturned the working model, and the
+change that followed them was the largest of the stretch.
+
+**Periodically re-derive what actually blocks the goal.** A proxy that has been
+improving for twenty experiments is the most comfortable place to keep working
+and not necessarily the place where the goal is lost.
