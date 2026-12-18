@@ -483,6 +483,106 @@ preference and its size, and discard outright when the net is a wash rather than
 carry a non-default parameter for nothing. The failure mode to avoid is picking
 the tier that happens to favour the change and reporting a clean win.
 
+## A vacuous relaxation tells you how to spend the budget
+
+The strongest single result of the later session came from the solver's own log
+rather than from a new idea. On the largest sparse instance the log read
+
+    Root relaxation: time limit, 123218 iterations, 298.97 seconds
+
+The relaxation consumed the entire budget and never finished, at one node. That
+relaxation is also vacuous by construction: setting every assignment variable to
+1/k satisfies every row with no edge cut, so its value cannot exceed a floor
+already in hand. Put together, those two facts answer a budget question *before
+any measurement*: a search phase that cannot finish its root relaxation can only
+pay through branching it never reaches, so its time is worth more to any method
+that yields a bound whenever it is stopped.
+
+Moving a single budget share on that path alone, from 0.3 to 0.6, gave the
+largest synthetic-tier gain since the formulation change, 22.182 to 21.785, and
+0.66% on the real-world tier, with the three near-regular sparse graphs
+improving by 8 to 10 gap points each.
+
+**The general rule: a relaxation you can prove vacuous is not merely weak, it is
+information. It tells you in advance which phase of a hybrid can earn its time,
+which converts a tuning question into a deduction.**
+
+## Do not fit a discriminator on a handful of instances
+
+Six instances sat on that path and split four to two: three near-regular sparse
+graphs wanted the bound phase, one skewed-degree circuit graph wanted the search
+phase, two were already proven either way. No feature separates them. The two
+decisive cases have 2395 and 2048 nodes at average degree 6.23 and 5.98, nearly
+identical, and want opposite treatment.
+
+A threshold drawn from those four points would have produced a better benchmark
+number and a worse program. The change shipped is one share value on a path
+split that already existed. The same caution applies to a density threshold
+adopted earlier in the session: it has no instance in its evidence between
+degree 6.0 and 7.6, so any value in that interval fits every measurement equally,
+and the tier that is unaffected by construction cannot validate it.
+
+## Measurement errors cost more than wrong hypotheses
+
+Final tally over seventy experiments. The hypotheses were mostly sound; the
+instrumentation around them is where the time went.
+
+- **Comparing a short probe with a full-budget run** (three times). Twice the
+  wrong number reached a written report before being caught. A probe at a
+  sixth of the budget said 86% where the tier said 18.5%, which looked like a
+  catastrophic regression and was a unit error.
+- **Running a validation gate against a stale binary** after a build failed, and
+  reporting its clean result.
+- **Comparing against a baseline two experiments old**, which made a correct
+  result look impossible.
+- **Using a reading taken while other solvers were running** to overturn a
+  property established over sixty experiments. Three clean repetitions then
+  agreed to six digits: the tier was exactly reproducible and the reading was
+  contaminated.
+- **Trusting a generator that exits 0** when the build inside it failed, so four
+  experiments were reported from a stale artifact.
+- **Citing a verification instead of re-running it**, which hid a broken patch
+  series for nine experiments.
+
+Three of these are mechanically preventable and now are, by a guard in front of
+the frozen harness: it refuses to measure when the binary is older than the
+source, waits for the machine to go quiet, and prints the tier's time limit on
+every run. Its own first version failed open, reading a process count that could
+arrive as two lines, so the comparison errored and the script measured anyway.
+**A check that fails open is worse than none, because it is trusted: self-test
+it.**
+
+Two are habits rather than checks, and they are the ones worth carrying to any
+project:
+
+- **A measurement that contradicts arithmetic is evidence against the
+  measurement first.** If a change can only lower a per-instance score and the
+  aggregate rises, repeat the run before revising anything. Repeating cost
+  eleven minutes; the alternative cost a public retraction of a correct claim.
+- **When the knob under test changes nothing, the difference is not coming from
+  the knob.** Pool sizes 1, 2 and 5 giving byte-identical output is what exposed
+  the third probe-against-tier mismatch. That check is cheaper and more reliable
+  than remembering which budget a number came from.
+
+## A consumer that discards what the producer earned
+
+Three defects in this session shared one shape: code understating a result it had
+already established.
+
+1. A gap computed only when the objective was positive, so a proven cut of zero,
+   the best possible outcome, was recorded as the worst possible value.
+2. A proof flag gated on pricing certification, although the Lagrangian bound it
+   also computes is valid on its own.
+3. A reported bound taken from the solver alone, so on instances whose
+   relaxation never finishes it reported zero while a floor proven minutes
+   earlier sat unused. Fixing it took two of the hardest instances from a gap of
+   100 to 81.1 and 97.0.
+
+**The general rule: where one component consumes another's output, check whether
+the consumer is throwing away what the producer earned.** None of the three was
+visible from the component that did the work; all three were visible one layer
+up, and the third was found only by reading the logs of the worst instances.
+
 ## Environment
 
 C++ with Gurobi 12.0.3, single-threaded solves with a hard `MemLimit` plus an
