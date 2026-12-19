@@ -1050,9 +1050,11 @@ the *search* will be weak, and the two differ.
 
 A same-binary control with the phase switched off showed it winning by
 hundreds to thousands where the search fails and losing where the search works.
-In that sample the separator looked like instance size, since the search
-succeeded below about 300 nodes and failed above about 769, so a size gate went
-in and the change turned from a 1.0 percent loss into a 5.6 percent gain.
+In that sample the separator looked like instance size, since the search won on
+the two instances of 198 and 453 nodes and lost on those of 769 and 1133, so a
+size gate went in between them and the change turned from a 1.0 percent loss
+into a 5.6 percent gain. The benchmark resolves the crossover no more finely
+than that interval, which is worth stating rather than quoting a threshold.
 
 Raising the ceiling later showed size up as the proxy it was: the same graph
 wants the phase at one value of k and not at another, which no property of the
@@ -1113,3 +1115,71 @@ What is settled by measurement rather than left open:
   symmetry detection, cuts, presolve, heuristics, and the LP algorithm, where
   barrier costs one instance fifteen points of gap because the basis every later
   node needs has to be recovered by crossover.
+
+## A phase inserted into a pipeline whose budgets already summed to the limit
+
+The pipeline gave its first phase `frac` of the time limit and its second
+`1 - frac`, which sums to the budget by construction. A third phase was later
+inserted between them, and its time was pure addition: every run that used it
+exceeded the limit it was given, by up to 145 seconds on a 300 second budget,
+while the control runs it was compared against had the phase switched off and
+kept to the limit. Four experiments were accepted on those comparisons.
+
+Two things kept it hidden. The harness allowed the nominal limit plus 120
+seconds, a sensible allowance for process startup that quietly absorbed most of
+the overrun. And the program's own result line reported the solver's runtime,
+which is true of the final phase and silent about the two before it; that field
+was read as the run's duration for four experiments.
+
+Re-measured with both sides held to the same limit, the phase was still worth
+seven percent, so the conclusions survived. That is luck rather than process.
+
+Transferable: when adding a phase to a pipeline under a time limit, state where
+its time comes from and check that the shares still sum to the budget. Time
+runs end to end from outside the program, against the nominal limit, before
+reading any comparison off the harness. Do that before measuring the
+benchmark's noise: whether the limit is enforced is the more basic property of
+the two, and the refinement is worthless if it is not.
+
+## A gate justified by a proof about the wrong quantity
+
+A gate skipped the eigenvalue bound on any graph with at least k connected
+components, reasoning that such a graph has k zero Laplacian eigenvalues and so
+a bound of zero. The reasoning is correct about the unperturbed Donath-Hoffman
+bound. The code computes a perturbed one, and adding a diagonal whose entries
+sum to zero is precisely what can lift those zeros. On one instance the gate
+returned nothing where the ascent returns a bound of 3571 against an incumbent
+of 6103, forty points of gap.
+
+Being provable made it harder to catch rather than easier. A tuning constant
+invites a probe; a derivation invites none, so the gate shipped on a proof plus
+a single instance where the ascent genuinely cannot help. It also shipped in
+the same commit as a change worth 5.6 percent, so the aggregate endorsed a
+commit holding both a large gain and a loss, and the loss stood for ten
+experiments.
+
+Transferable: when a derivation justifies skipping work, name the quantity it
+is about and confirm the code computes that one rather than a variant. Measure
+a gate anyway, on an instance where the skipped work could plausibly pay. Never
+put a gate and an improvement in one commit, because the metric cannot separate
+them.
+
+## Stopping rules need the exit path the instance actually takes
+
+Two stopping rules in this session were keyed on a stall counter that advances
+only when the ascent accepts a step. The first also counted rejections, and
+stopped a monotone ascent early: more budget, worse bound, which is impossible
+for a monotone process and was the signal that found it. The second was aimed
+at an instance whose ascent never accepts a step at all, since every trial is
+rejected and the step size halves until the loop leaves by that threshold
+instead; it made no difference to the second, at any setting.
+
+The rule that worked was keyed on the quantity that decides the outcome rather
+than on the loop's bookkeeping. The reported bound is the floor of a continuous
+value, so a value below one cannot produce any bound however long the ascent
+runs, and giving up there forfeits nothing.
+
+Transferable: before writing a stopping rule, determine which exit path the
+target case actually takes, by measurement rather than by reading the loop.
+Prefer a condition on the quantity that determines the result over one on a
+counter that approximates it.
