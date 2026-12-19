@@ -970,14 +970,128 @@ Snapshot the per-case results after every benchmark. The cost is a directory
 copy, and the alternative is paying for a second full run whenever a result is
 surprising, which is exactly when understanding it matters most.
 
-## Standing after ninety nine experiments
+## A bound that cannot see eigenvalue multiplicity is not a bound
 
-Twenty three changes accepted of ninety nine tried, thirty patches. The
-geometric mean gap falls from 64.93 to 21.73 on the fast synthetic tier and from
-34.49 to 23.02 on the real-world tier, with five of forty two real instances
-proved optimal.
+The strongest remaining idea was a perturbed eigenvalue bound: for any vector
+of node weights summing to zero, half the weighted sum of the smallest
+eigenvalues of the perturbed Laplacian is a valid lower bound on the cut. It is
+cheap relative to search and it is strong exactly where the label relaxations
+give nothing.
 
-What is now settled by measurement rather than left open:
+The first implementation used single-vector Lanczos with a residual correction,
+on the reasoning that correcting a Ritz value by its residual norm certifies an
+eigenvalue near it. That is true and it is not what the bound needs. The bound
+needs the k *smallest* eigenvalues, and a Krylov space built from one start
+vector meets each eigenspace in at most one dimension, so a Lanczos run cannot
+see multiplicity at all. On a graph with 396 connected components, and hence
+396 zero eigenvalues, it returned 10.8 where the true value is 0.
+
+The consequence is worse than a weak bound. A run records a proof when its
+bound reaches its incumbent, so an inflated bound shrinks every gap and
+manufactures proofs at the same time, and the headline numbers all improve
+together. The 14-case regression gate passed throughout, because its graphs are
+connected with simple spectra.
+
+What caught it was a sweep over every run in the tier asking whether any bound
+exceeded a known feasible cut. That check now runs after anything that touches
+a bound, and it is the only one of the three gates here that can see this class
+of error.
+
+The sound version computes every eigenvalue by Householder reduction and a QL
+sweep, which returns multiplicities by construction, and subtracts a rounding
+margin so the result is a lower bound in floating point as well as in theory.
+It scored very slightly better than the invalid one, so the error bought
+nothing even before it was caught.
+
+## A better bound can make a solver worse through a path unrelated to its correctness
+
+Having made the eigenvalue bound sound, handing it to the search made two runs
+much worse: on one instance the final bound fell from 647 to 191 when the
+search was given a correct floor of 191. The obvious explanation, that the
+cubic eigenvalue solve had stolen the time, was wrong, and so was the first
+gate built on it.
+
+There were two side channels, and both had to be closed before the gain
+appeared.
+
+The first was the portfolio's own abandon rule, which asked whether the search's
+bound had left the floor it was handed and yielded the budget if not. That rule
+was written when the floor could only come from the rival formulation, where it
+is good evidence: a search that cannot beat what the other method already
+achieved is not earning its time. A floor obtained by an unrelated relaxation
+carries no such evidence, but the rule could not tell the two apart, so a
+*stronger* bound made a working search look stuck and it quit after 56 nodes.
+The tell was in the log all along, as a runtime of 125 seconds against a limit
+of 300.
+
+The second was that the floor is also added to the model as a row. It is a
+single dense constraint over every edge variable, and with it the root LP spent
+four times the simplex iterations and finished sitting at the row's own value.
+Removing the row changes no reported bound, because the reporting path already
+lifts any bound to the proven floor, so the row buys only pruning, and it was
+not buying any.
+
+The two are coupled, which is why neither alone showed a gain: with the rule
+fixed and the row still present the run still ended at 191.
+
+The general shape is worth naming. A new bound can be valid, and can still cost
+you through any machinery that was written when bounds came from one place and
+quietly assumes they still do. No validity check sees this, because nothing is
+invalid. Only a per-instance comparison against the version without the change
+does, and only if you read what the run *did* rather than the number it
+reported.
+
+## Gate on what you are trying to predict, not on a proxy that happened to separate your sample
+
+The eigenvalue phase costs cubic time, so it has to be spent only where it
+pays. The first gate asked whether the *pricing* floor was weak. That is the
+wrong question: the phase competes with the search, so what matters is whether
+the *search* will be weak, and the two differ.
+
+A same-binary control with the phase switched off showed it winning by
+hundreds to thousands where the search fails and losing where the search works.
+In that sample the separator looked like instance size, since the search
+succeeded below about 300 nodes and failed above about 769, so a size gate went
+in and the change turned from a 1.0 percent loss into a 5.6 percent gain.
+
+Raising the ceiling later showed size up as the proxy it was: the same graph
+wants the phase at one value of k and not at another, which no property of the
+instance can express. A gate on an instance property cannot answer a question
+about a run.
+
+Note also that the control has to be the same binary with the feature off, not
+the previous best. The previous best here was measured before an unrelated fix,
+and comparing against it would have charged this change for someone else's
+difference.
+
+## Three gates, and what each one cannot see
+
+This session converged on three checks, and the instructive part is that each
+caught a class the others could not.
+
+- A 14-case regression gate of instances with known optima. It catches an
+  answer that is simply wrong. It said nothing about three soundness bugs in a
+  branch-and-price implementation, nor about the invalid eigenvalue bound,
+  because its cases never reach those paths. It is a regression test, not a
+  safety net.
+- A validity sweep over every run in the tier, asking whether any bound exceeds
+  a known feasible cut. This is the only check that sees an inflated bound, and
+  the only one that could have caught the Lanczos error.
+- A rebuild of the published patch series from the baseline commit, checked byte
+  for byte against the shipped file. This caught two commits that had never been
+  exported, one of them behavioural: anyone applying the series would have got a
+  program reporting a bound of 0 where the shipped one reports 179. Worth noting
+  that a patch cut from a commit written on top of a later-reverted experiment
+  does not apply to the series at all and has to be re-cut against it.
+
+Each was added after the class of error it catches had already occurred.
+
+## Standing after one hundred and ten experiments
+
+Baseline geometric mean gap 34.49 on the real-world tier, now 20.77, with the
+hundred and tenth experiment measuring. Five of forty two runs proven optimal.
+
+What is settled by measurement rather than left open:
 
 - Both label-based relaxations are vacuous on these graphs. Every node
   fractionally in every block satisfies each row with nothing cut, so the root
@@ -989,10 +1103,13 @@ What is now settled by measurement rather than left open:
   remaining remedy there, and it costs about fifteen seconds a node: 223 seconds
   buys fifteen nodes where a proof needs a tree of another order. Correct, and
   irreconcilable with a 300 second budget.
+- The perturbed eigenvalue bound is the only technique found here that gives a
+  real bound where both label relaxations give zero, and it is worth two to nine
+  times the pricing floor on the instances where that floor is near nothing.
+  It is useless where the pricing floor is already close to the incumbent.
 - The time split between the two phases is at a local optimum, losing in both
-  directions, for the reason given above.
-- Closed with the knobs named: cut machinery on the pairwise path (separation
-  frequency, cut budget, violation threshold, seed allocation), Gurobi's
+  directions.
+- Closed with the knobs named: cut machinery on the pairwise path, Gurobi's
   symmetry detection, cuts, presolve, heuristics, and the LP algorithm, where
   barrier costs one instance fifteen points of gap because the basis every later
   node needs has to be recovered by crossover.
