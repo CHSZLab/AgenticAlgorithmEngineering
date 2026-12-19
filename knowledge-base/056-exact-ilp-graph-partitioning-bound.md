@@ -1088,7 +1088,7 @@ caught a class the others could not.
 
 Each was added after the class of error it catches had already occurred.
 
-## Standing after one hundred and ten experiments
+## Standing after one hundred and ten experiments (superseded below)
 
 Baseline geometric mean gap 34.49 on the real-world tier, now 20.77, with the
 hundred and tenth experiment measuring. Five of forty two runs proven optimal.
@@ -1183,3 +1183,178 @@ Transferable: before writing a stopping rule, determine which exit path the
 target case actually takes, by measurement rather than by reading the loop.
 Prefer a condition on the quantity that determines the result over one on a
 counter that approximates it.
+
+## An upper limit on what a method can achieve is not a prediction of what it will achieve
+
+A bound family was discarded once against the cheapest version of its inner
+subroutine, then reopened by computing an exact ceiling on the family itself.
+The bound in question reads a graph's bottleneck: route one unit of flow between
+every pair of nodes, and since every separated pair must cross the cut, the cut
+is at least the number of separated pairs divided by the largest load any edge
+carries. Any routing gives a valid bound, so a routing that spreads load gives a
+better one, and the first implementation used plain shortest paths, which on a
+mesh concentrate load at the centre.
+
+The ceiling is exact and easy: any routing's total length is at least the sum of
+shortest-path distances, so the largest edge load is at least that sum divided by
+the number of edges, which caps the bound at separated pairs times edges over the
+sum of distances. On four instances the ceiling read 222, 344, 458 and 1304 where
+the bounds in hand were 44, 51, 12 and 74. That looks like a large and
+unexploited lead, and it is why the family was reopened.
+
+It was closed again by two things, in the right order. First an analysis, written
+down before measuring: the ceiling assumes every edge carries the average load,
+and a graph with a bottleneck cannot route that way, because a bisection of c
+edges must carry about a quarter of all pairs and therefore forces congestion of
+at least n squared over four c, which caps the bound near 1.5 c, roughly half the
+optimum. Then a probe of proper iterative reweighting, which cut congestion by a
+factor of 3.8 and lifted the bound from 2.6 to 9.8 against the 44 already held,
+with the curve flattening while another factor of 4.5 was needed.
+
+The probe landed on the analysis, not on the ceiling, and the gap between the two
+was the whole question. A valid upper limit on a method constrains it from one
+side only; what it will reach is set by the instance's own structure, and that
+needs its own argument. Both results were worth having: the ceiling said the
+family was not obviously dead, and the structural argument said where it would
+actually stop.
+
+Two procedural points generalise. Computing the best possible value of a bound
+family is far cheaper than improving its implementation, and it is the second
+time in this session that doing so closed a family that would otherwise have
+consumed a substantial build. And a discard recorded against a subroutine should
+name the subroutine: the first discard here was a verdict on shortest-path
+routing, and only re-reading it that way made the reopening worth attempting.
+
+## A relaxation can be valid, cheap, and certainly vacuous
+
+A model restriction was proposed, carried as far as a correctness argument, and
+rejected without being implemented. In a pairwise formulation, where a variable
+says whether two nodes share a block, dropping a variable for a non-adjacent pair
+is a relaxation on every count: it leaves the objective alone, since non-edges
+carry coefficient zero, it removes transitivity rows, and it removes a term from
+the left side of a balance row. Restricting the model to pairs within a short
+distance therefore keeps a valid lower bound, and shrinks it by orders of
+magnitude. The motivation was measured rather than assumed: every large run
+reported exactly one node explored with thousands of simplex iterations, so the
+root relaxation was never finishing, and the build itself was timed at only 3 to 7
+seconds, which located the cost in the relaxation rather than in construction.
+
+Validity was never the problem. A block at four thousand nodes and sixteen blocks
+holds about 256 nodes, while a distance-two neighbourhood in a mesh of average
+degree six holds about 19, so the balance row would read at most 19 against a
+limit of 255 and be slack. Every surviving variable could then be set to one,
+which satisfies every transitivity row among them, and the bound is zero. On a
+dense graph the opposite holds: a distance-two neighbourhood already covers the
+graph, so there is nothing to drop. Vacuous where it saves anything, and saving
+nothing where it is not.
+
+The cost avoided was not the arithmetic but the refactor. Sparsifying the variable
+set touches the index map, the objective, the warm start, the balance rows and the
+lazy separation callback at once, which is the same profile as a change earlier in
+this session that produced three soundness defects in half an hour, each of them a
+lower bound above the optimum, none of them reachable by the regression gate. When
+a relaxation's strength depends on a comparison between two sizes, compute both
+sizes first: here it is the number of nodes a block holds against the number a
+neighbourhood holds, and the comparison takes a minute.
+
+## Keep the knobs that are nearly free, and count the resource rather than the items
+
+Four heuristic configurations seed a solver with starting partitions. A trace of
+every trial showed two of them never holding the best cut on any instance
+examined, and dropping those two was expected to return about six seconds a run to
+the search, which an earlier experiment had priced at roughly a tenth of a percent
+of the objective per second. It returned half a second. The two dropped are the
+fast presets: half the trials and a twentieth of the time. Two incumbents also got
+worse, so they were not even free to remove.
+
+The trace recorded what each configuration achieved and not what each cost, and
+cost was the side of the trade the experiment depended on. Both numbers were
+available from the same instrumentation, in the same run, for nothing.
+
+When an experiment trades one resource for another, instrument both sides before
+running it, and when a change is justified by what it saves, measure the saving
+rather than inferring it from a count of items. Items are interchangeable only if
+they cost the same, which is worth one line of output to check.
+
+A second point, about bookkeeping rather than measurement. This experiment was
+discarded but its instrumentation was deliberately kept, and the patch series
+check then failed by nine lines, because patches are exported on a verdict of keep
+and this kept code came from a discard. Kept code needs a patch whatever the
+verdict on the experiment that produced it.
+
+## A phase that produces nothing can still be the thing holding the bound
+
+A pricing phase took 30 percent of the time budget, and a survey of every run
+showed 23 of 42 ending it with a floor of zero, having spent the whole share. That
+is the largest single pool of apparently wasted time in the pipeline, and at the
+measured exchange rate for search time it looked worth several percent.
+
+Two findings, in tension, and both needed.
+
+A time-based abandon rule works, but only at the right fraction. Checking at half
+the share, and abandoning when nothing has been certified, loses no floor on any
+of the 42 runs while 14 of them reclaim the remainder. Checking at a third costs
+1.87 percent, because floors that arrive between a third and a half are thrown
+away. The reason a half is safe is worth stating: a floor that arrives late is
+already positive when the check is made, so the rule cannot fire on the instances
+it would damage. That is a property of the instance set and not a theorem.
+
+The complementary finding is that the phase cannot simply be traded away on the
+instances where it produces nothing quickly. Removing it entirely dropped one
+instance's bound from 251 to 25, and giving it a larger share made bounds worse
+and non-monotonically so, which says the floor is path-dependent rather than
+improving with time. The share was separately confirmed optimal from both
+directions.
+
+Before reallocating a phase's budget, separate two questions that look alike: does
+this phase produce nothing on this instance, and does this phase produce nothing
+on this instance in the time it has. The first licenses removal and the second
+licenses only an early exit.
+
+## Instances a few edges short of a proof are short of search, and the search cannot be fed
+
+Four runs ended within two to five edges of a proof, all on graphs of about a
+hundred nodes, and the obvious reading is that they need a little more of
+something. Running them at six times the budget settled which: two of the four
+proved. One moved from both ends, its bound rising and its incumbent falling, so
+the partition returned at the shorter budget was not optimal either and the true
+optimum lay between the two numbers reported.
+
+The time cannot be found inside the budget. Every phase that runs on those
+instances is load-bearing, which was checked by removing each in turn, so the
+search has what the pipeline can give it and needs about seven times more. That is
+not a tuning gap.
+
+Two things follow for anyone reading a near miss. A run a few edges short is
+evidence about the budget rather than about the formulation, and the cheap way to
+tell them apart is to re-run it long rather than to reason about the model. And
+proofs obtained outside the benchmark budget are results worth recording, but they
+are not improvements in a metric defined at that budget, and reporting them as
+such would misstate what the session achieved.
+
+## Standing after one hundred and thirty experiments
+
+Shifted geometric mean of the gap on the real-world tier: 34.49 at the baseline,
+19.86 now, a reduction of 42.4 percent. Five of 42 runs proven optimal inside the
+budget, and two more proven outside it, at 112 nodes with sixteen blocks and 105
+nodes with eight, where the published frontier for balanced partitioning at four
+or more blocks is nearer fifty nodes. The validity sweep, which checks every run
+for a bound above its own incumbent, is clean on all 42.
+
+What the last ten experiments changed is mostly what is known rather than what is
+computed. One change was kept, an early exit from a phase that has certified
+nothing by the half-way mark. The rest closed routes: a congestion bound family
+closed on a measured ceiling, a model restriction rejected on a two-size
+comparison before implementation, a warm start portfolio confirmed to be earning
+its place, and a near-miss analysis that located the remaining obstacle in search
+time rather than in the formulation.
+
+The three bound families now have measured limits rather than suspected ones. The
+label-based relaxation is vacuous by construction and cannot be rescued. The
+set-partitioning relaxation is tight where its pricing converges and intractable
+above a few hundred nodes, and more time spent on it makes it worse rather than
+better. The eigenvalue family is at its own optimum, confirmed by running its
+ascent far past any stopping rule, so the optimiser that would normally be the
+next step would buy nothing. What remains is a semidefinite bound, which is a
+large build with no available solver, and that is the honest statement of where
+the ceiling is.
