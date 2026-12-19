@@ -1,0 +1,1185 @@
+# Proving optimality in exact ILP graph partitioning: attack the bound, not the search
+
+## Problem
+
+Exact k-way balanced graph partitioning with an assignment ILP solved by Gurobi
+(KaHIP's `ilp_exact`). Binary `x_iq` places node `i` in block `q`, binary `e_uv`
+marks a cut edge, linked by `e_uv >= x_uq - x_vq` for every block `q`, with a
+per-block weight bound for balance and `sum_q x_iq = 1`.
+
+Metric: shifted geometric mean of the final MIP gap in percent (shift 1), over
+12 graphs (grid, random geometric, Erdos-Renyi, Barabasi-Albert; n = 100..400)
+times k in {4, 8, 16}, at a 60 s limit and **one thread per solve**, all 36 runs
+in parallel. Lower is better. The shift is what makes the geometric mean usable:
+instances solved to optimality have gap 0, and an unshifted geometric mean
+collapses to 0 as soon as one instance closes.
+
+Starting point: the stock formulation cannot prove optimality on a **36-node**
+grid at k=8 within 300 s.
+
+## What Worked
+
+**First, decide which half of the gap you are fighting.** The gap is
+`(obj - bound) / obj`. Measure both halves before optimizing either. Here the
+incumbent half was already solved and the bound half was hopeless, which
+invalidated most of the obvious ideas:
+
+- On a 10x10 grid at k=4, the incumbent reaches the optimum (cut 20) in seconds
+  while the bound only crawls to 16 in 60 s.
+- The LP relaxation is **vacuous, not weak**, and this is provable by hand:
+  set `x_iq = 1/k` for every node and block. Assignment rows sum to 1, every
+  block carries weight `n/k` and respects both bounds, and
+  `e_uv >= x_uq - x_vq = 0` permits `e = 0`. So the root bound is 0 on *every*
+  instance, for every graph, at every k. Every unit of bound must be
+  manufactured from nothing by cutting planes or branching.
+
+Three changes paid, for a cumulative 17.3% reduction in the metric:
+
+1. **Break the k! block symmetry with packing-orbitope constraints** (-8.0%).
+   Every partition appears k! times, once per block labelling, and branch and
+   bound re-proves each copy. Restrict to one representative: node `i` is barred
+   from every block above `i` (a variable upper bound, free), and block `q` may
+   be used by node `i` only if block `q-1` already holds some node `j < i`.
+   Write the precedence with running prefix sums, `y[i][q] = sum_{j<=i} x[j][q]`,
+   so the matrix grows by O(n*k) nonzeros instead of O(n^2*k).
+
+2. **Warm start from the domain heuristic, relabelled into the canonical
+   representative** (-8.1%). Symmetry breaking is restrictive enough that the
+   solver's own feasibility heuristics stop finding any partition at all: runs
+   with no incumbent went from 0 to 8 of 36. A multilevel partitioner returns a
+   near-optimal cut in milliseconds (incumbent 708 -> 120 on a 20x20 grid at
+   k=16, which is the optimal 4x4 arrangement of 5x5 blocks). The relabelling is
+   essential: an arbitrary labelling is infeasible for the orbitope and is simply
+   rejected.
+
+3. **A static structural branch priority** (-2.2%): set each assignment
+   variable's branch priority to its node degree. Fixing a degree-10 node settles
+   ten edge variables' worth of objective; a degree-2 node settles two.
+
+**The generalizable lesson is about what the binding resource is.** Four
+experiments triangulated it. Taking effort away from the tree (`MIPFocus=3`) cost
+23.8%. Two separate changes that *increased* node throughput substantially
+(disabling heuristics: +11% nodes; dropping the precedence rows: +66% nodes)
+bought 0.03% and -1.2% respectively. The degree priority explored 21% *fewer*
+nodes and won. So the limiting resource was never the number of nodes processed
+but the quality of each branching decision, and a free static structural rule
+beat the solver's default. Yet buying that quality dynamically (strong branching)
+lost 4.0% by halving throughput. **Decision quality pays only while it is free.**
+
+## Experiment Data
+
+| # | Change | Metric | vs. best | Verdict |
+|---|---|---|---|---|
+| 001 | Baseline (stock assignment ILP) | 64.93 | - | baseline |
+| 002 | Packing-orbitope symmetry breaking | 59.72 | -8.0% | keep |
+| 003 | Canonical warm start from the heuristic | 54.87 | -8.1% | keep |
+| 004 | `MIPFocus=3` | 67.95 | +23.8% | discard |
+| 005 | `Heuristics=0` | 54.85 | -0.03% | discard |
+| 006 | Drop precedence rows (orbitope-lite) | 55.51 | +1.2% | discard |
+| 007 | BFS node order for the representative | 73.48 | +33.9% | discard |
+| 008 | Heuristic-block node order | 56.10 | +2.2% | discard |
+| 009 | Degree branch priority | 53.69 | -2.2% | keep |
+| 010 | Strong branching (`VarBranch=3`) | 55.82 | +4.0% | discard |
+| 011 | Ball inequalities, one per node | 56.37 | +5.0% | discard |
+| 012 | Ball inequalities, disjoint packing | 54.73 | +1.9% | discard |
+| 013 | Continuous edge variables | 53.69 | 0.0% | discard |
+| 014 | Warm start, best of five runs | 53.44 | -0.46% | keep |
+| 015 | Integral objective (count each edge once) | 53.35 | -0.17% | keep |
+| 016 | `Symmetry=2` | 53.35 | 0.0% | discard |
+| 017 | Aggressive cuts (`Cuts=2`) | 53.77 | +0.80% | discard |
+| 018 | Aggressive presolve (`Presolve=2`) | 53.46 | +0.20% | discard |
+| 019 | Branch on contested nodes | 54.55 | +2.26% | discard |
+| 020 | One variable per undirected edge | 53.35 | 0.0% | keep (40% smaller model) |
+| 021 | Up branch first (`BranchDir=1`) | 53.85 | +0.93% | discard |
+| 022 | Warm start from the strong preset | 54.03 | +1.27% | discard |
+| 023 | Precedence rows only for k >= 8 | 53.78 | +0.82% | discard |
+| 024 | Valid quotient bound `cut >= k-c` | 53.04 | -0.58% fast, **+2.04% hard** | discard (failed scaling) |
+
+Only 2 of 36 runs closed at baseline and 3 at best, so these are gap reductions
+on instances that mostly stay open. On a harder tier (n up to 1024, 300 s) the
+same kept changes take the metric from 78.75 to 61.71, a 21.6% reduction, so the
+gains grow rather than shrink with instance size.
+
+### The single most important methodological result: use two instance sizes
+
+A valid, one-row lower bound (contract each block; a graph with `c` components
+split into `k` non-empty blocks needs at least `k - c` cut edges, so
+`cut >= sum of the (k-c) lightest weights`) **gained 0.58% on instances of
+100-400 nodes and lost 2.04% on instances of 500-1024 nodes.** A bisection over
+the accepted stack located it unambiguously, with every measurement reproducible
+to six decimal places.
+
+The mechanism generalises. The bound's strength is about `k`, which is a real
+fraction of a single-digit bound on a small instance and negligible on a large
+one, while its side effects do not shrink: a redundant row on the objective
+still gives presolve something to propagate and still changes the basis the root
+LP starts from. **A change whose benefit shrinks with instance size while its
+side effects do not is exactly what a single-tier benchmark ships by mistake.**
+Run a second, larger tier and let it veto, even when it costs iteration speed.
+
+The same two-tier discipline caught two further cases where a small-instance
+gate and the real benchmark disagreed *in sign* (experiments 008 and 023). Time
+to prove optimality on instances that close and gap reached on instances that do
+not are different objectives; pick one as the metric and demote the other to a
+validity check.
+
+
+### The decisive result: change the variables, not the rows
+
+Everything above tunes a formulation whose LP relaxation is worth **exactly 0**
+on every instance, because `x_iq = 1/k` satisfies every row at no cost. Twenty-six
+experiments on that model bought 17.8%; replacing the model bought far more.
+
+Two replacements were tried.
+
+**Clique / same-block model.** `y_uv = 1` iff u and v share a block. No block is
+ever named, so the `k!` symmetry does not exist, and transitivity plus balance
+forbid the all-together point. It proved instances the assignment model never
+proved at any point (a 25-node grid at k=8 and k=16: never, versus 0.82 s and
+0.009 s). It costs `n(n-1)/2` variables, so it loses on large graphs at low k.
+Dispatching on k (clique from k=8) beat **both** models on **both** tiers:
+
+| | small tier | large tier |
+|---|---|---|
+| always assign | 53.35 | 61.68 |
+| always clique | 38.93 | 81.77 |
+| **dispatch on k** | **31.28** | **57.53** |
+
+The crossover follows from `k!` against `n^2` and is known before measuring, so
+this is not a fitted threshold — contrast an `n/k` threshold fitted to 36 runs,
+which regressed and was discarded.
+
+**Dantzig-Wolfe / set partitioning, and this is the one that matters.** A
+variable is a whole feasible block; the master picks k of them covering each node
+once; blocks are priced on demand by maximising `sum_v (pi_v - deg(v)/2) z_v +
+e(B)` under a knapsack constraint. **This relaxation is tight.** On four real
+graphs the master LP equalled the incumbent exactly (37, 107, 139, 807), and
+where the pricing terminated the optimum was *proved from the bound alone, with
+no partitioning search*.
+
+The practical consequence is a different bottleneck. Proving optimality stops
+being "search a huge tree" and becomes "solve the pricing problem to a proven
+bound", which is a far smaller problem than the one it certifies. Two notes for
+anyone building this:
+
+- **Certification needs the pricing problem bounded, not solved.** `ObjBound` is
+  an upper bound on the best score, so `-ObjBound - mu` lower-bounds the least
+  reduced cost; if that is nonnegative, no improving column exists whatever the
+  pricing MIP did about finding one. Requiring `OPTIMAL` status discards most
+  certificates.
+- **Price greedily, certify exactly.** Growing a block from each seed by best
+  marginal supplies most columns for most rounds at a fraction of the cost. Seed
+  from *every* node: a block can be profitable when no single node is, because
+  the internal-edge term needs two nodes, and requiring a profitable seed finds
+  nothing on the first round.
+
+### A caution about reporting "largest instance proven"
+
+A graph with many components is proven trivially: if the components pack into k
+balanced blocks the cut is 0, the heuristic finds it and the bound of 0 meets it
+in milliseconds with zero search nodes. One instance in this session (n = 1589,
+396 components) is "proven" that way and says nothing about solver power, while
+the honest nontrivial frontier was n = 62. Always report which kind you have.
+
+### A modelling defect worth checking in your own model
+
+The objective was written as "sum over both edge directions, divided by two".
+That puts the coefficient **0.5** on every edge variable, which stops the solver
+from proving the objective is integer-valued, which in turn stops it rounding a
+fractional lower bound of 7.3 up to 8. Counting each undirected edge once with
+its own weight restores integrality with an identical relaxation. Worth 0.17%
+here only because the bounds were mostly landing on integers anyway, but it is
+free and it costs nothing to get right.
+
+The same double representation also created **two variables per edge** carrying
+identical constraint sets. Removing the reverse copy left the metric identical
+to six decimals, because presolve had been deleting it all along, but shrank the
+model as built by 40% (15362 to 9282 rows). Presolve hides this class of defect
+rather than making it acceptable.
+
+## What Didn't Work
+
+- **`MIPFocus=3` (+23.8%).** The nominally correct setting when the bound is what
+  is missing, and the worst result of the session: it buys root cut passes by
+  giving up tree exploration, and instances proven optimal fell from 3 to 0.
+- **BFS ordering of the canonical representative (+33.9%).** The representative
+  labels blocks by smallest node index, so the numbering decides which partitions
+  are canonical, and aligning it with graph structure looked free. But BFS
+  expands in frontier layers, which in a grid are anti-diagonals, while good grid
+  partitions are axis-aligned squares. A diagonal sweep enters and leaves every
+  block repeatedly. *Locality along BFS layers is the wrong kind of locality*:
+  the representative needs each block to appear as one contiguous run.
+- **Ordering nodes by their heuristic block (+2.2%)**, which makes the warm start
+  exactly canonical. This improved time-to-prove on small instances markedly
+  (37.2 s -> 16.8 s on one) and still lost on the gap metric. Starting in the
+  right basin helps a search that will finish and hurts one that will be cut off,
+  because the canonical labelling becomes tied to one particular grouping.
+- **Ball inequalities, one per node (+5.0%)** - valid but unaffordable, see below.
+- **Strong branching (+4.0%)** and **`Heuristics=0` (nil)**, as discussed above.
+- **Branching on contested nodes (+2.26%)**, i.e. adding the warm start's
+  external degree to the degree priority so that nodes on a block boundary are
+  branched first. This was worse than the pure degree priority was better, and
+  the reason is a useful distinction: boundary nodes are where an *improving
+  incumbent* differs, but proving a *bound* means excluding regions, which is
+  done by fixing whatever settles the most objective, contested or not. If the
+  incumbent is already near optimal, a signal tuned for incumbent improvement
+  spends the one working lever on the half of the problem already solved.
+- **`Symmetry=2` changed literally nothing** (identical to six decimals), and
+  the reason is an interaction between two of my own changes. Solvers detect
+  symmetry as automorphisms of the constraint matrix. The orbitope rows tie node
+  index to block index, so the graph's automorphisms stop being matrix
+  automorphisms. Static symmetry breaking and solver symmetry detection are
+  substitutes, not complements; pick the larger group, here k! over 8.
+- **Aggressive presolve (+0.20%)** improved the *arithmetic mean* gap while
+  worsening the *shifted geometric mean*: it helped hopeless instances and hurt
+  near-closing ones. Tuned on mean gap it would have been accepted. The choice
+  of aggregate encodes a preference, and for a tool meant to prove optimality
+  the geometric mean is the honest one.
+
+## Code Example
+
+A valid inequality family for balanced partitioning, in case it is affordable in
+your setting: for a connected vertex set `S` whose weight exceeds the maximum
+block weight, `S` cannot lie inside one block, and because `G[S]` is connected
+some edge with both ends in `S` must join two blocks:
+
+```
+sum_{(u,v) in E(G[S])} e_uv  >=  1
+```
+
+Grow one such `S` per node by breadth-first search. This cuts off the `x = 1/k`
+point exactly. It is valid by construction (the validity gate re-proved all 14
+independently known optima with identical cut values), but as n overlapping rows
+of ~65 terms it halved node throughput and lost 5%. Overlapping balls are largely
+redundant, so a pairwise disjoint packing is the version worth trying: about k
+rows, each still forcing its own cut edge.
+
+A second observation for high k: with n=400 and k=16 the run ends with `nodes=1`
+and `bound=0` even with cuts present, because the root LP does not finish inside
+the limit, so `ObjBound` never leaves its initial value. Cuts cannot pay where
+the relaxation is not even solved.
+
+## Methodology Notes
+
+- **Guard against a cut that removes the optimum.** An invalid valid-inequality
+  or an over-aggressive symmetry break improves every performance metric and
+  reports a confidently wrong "optimal". Two assertions caught this class: a
+  proven lower bound must never exceed the best incumbent ever seen for that
+  (instance, k), and a proven optimum must never contradict a previously proven
+  one. Accumulate those across *all* versions of the code in a reference file,
+  not just within one run.
+- **Measure the noise band before judging small effects.** With one thread and a
+  fixed seed, repeated sweeps here returned a bit-identical metric to six decimal
+  places, because the incumbent and bound plateau well before the limit. Effects
+  of a few tenths of a percent were therefore real and measurable, and nothing
+  had to be written off as noise.
+- **Do not let a secondary gate become the objective.** A tiny-instance
+  time-to-optimality gate and the gap benchmark disagreed in sign twice. They
+  measure different things; pick one as the metric and keep the other for
+  validity only.
+
+## Update: the gap has two ends, and one of them was ignored
+
+Experiments 043 to 057 moved the real-world benchmark from a shifted geometric
+mean gap of 34.5% to 26.3% and proved one instance that had never been proved,
+at n = 1589. Almost all of that came from the **incumbent**, after some thirty
+experiments spent entirely on the bound. The bound work produced understanding;
+the incumbent work produced the numbers.
+
+### Diversity is free wherever a procedure keeps the best of several attempts
+
+The warm start ran one preconfiguration of the underlying heuristic at five
+seeds. The obvious hypothesis, that a *stronger* preconfiguration gives a better
+start, is wrong in both directions: against the default, the stronger setting
+won on two instances (139 to 134, 725 to 699) and lost on three (107 to 111,
+807 to 840, 10266 to 10340).
+
+Choosing between them was the wrong question. The procedure keeps the *minimum*
+over its attempts, and a minimum over a union cannot be worse than a minimum
+over either part. Running both and keeping the best found a value below either
+alone. Extending to four preconfigurations under a time cap improved both tiers
+again.
+
+**The general rule: wherever a component already takes the best of several
+attempts, adding alternatives is monotone in quality and costs only time, so the
+engineering question is a budget, not a choice.** Note the limit: more *seeds*
+of the same configuration gave nothing on five probe instances, so the diversity
+that paid was across configurations, not across random restarts.
+
+### A producer that selects on one criterion and a consumer that accepts on another
+
+The warm start selected the lowest cut over all trials and only afterwards
+checked whether the partition was usable. Two consequences, both silent:
+
+1. A cheaper partition that left a block empty displaced a usable one, so the
+   solve began with no starting solution even though good ones had been found.
+2. The heuristic's balance criterion was not identical to the model's capacity
+   bound, so a block could come back one unit over and the solver rejected the
+   entire start.
+
+The second produced the clearest symptom in the session: an instance whose
+heuristic found a perfectly good partition of cut 41 finished reporting **no
+feasible solution at all**. Requiring each trial to satisfy the consumer's
+acceptance condition before it can win the comparison fixed both, and was worth
+7.9% of the real-world metric.
+
+**The general rule: the consumer's acceptance condition belongs inside the
+producer's comparison.** A component that optimises one predicate and is
+accepted under another will eventually hand over something unusable, and the
+failure is invisible because it looks like a hard instance.
+
+### Rounding a tolerance into an integer capacity can delete the tolerance
+
+The capacity bound was `(long)((1 + eps) * ceil(W / k))`. At k = 16 on one
+instance this is `(long)(1.03 * 25) = 25`, exactly the perfect block weight, so
+the 3% allowance vanished entirely and *no* heuristic partition was feasible.
+Repairing an over-capacity partition, moving nodes out of overfull blocks
+cheapest-move-first, is what finally drove the count of runs with no incumbent
+to zero. That matters for interpretation as much as for score: a run with no
+feasible solution reports a 100% gap and is indistinguishable from genuine
+difficulty, so every remaining 100% in a table is only meaningful once that
+count is zero.
+
+### Read what the solver already tells you
+
+`User MIP start violates constraint R10 by 1.0` had been in the solver's output
+for dozens of experiments. Nothing read it. The warm-start health was instead
+being inferred from downstream metrics, which is how a broken start survived so
+long. Grep the solver log for start rejections, cutoffs and numerical warnings
+before theorising.
+
+### Dispatch on the structural feature, not the convenient parameter
+
+Two formulations were selected by a rule on k, fitted on synthetic graphs.
+Forcing either one everywhere loses badly: the pairwise formulation costs the
+synthetic tier 22.9 to 31.7, all of it at a single k. Measured per instance, the
+separating feature is **average degree**, not k: every graph above degree 7.6
+favoured the pairwise model by 12 to 51 gap points, every synthetic instance
+below degree 6.0 favoured the compact one. Switching the rule to density gained
+7.6% on the real tier with the synthetic tier bit-identical.
+
+Two caveats that limit the result and should travel with it: the threshold is
+fitted, with no instance in the evidence between 6.0 and 7.6, so any value in
+that interval fits every measurement; and the tier that is unaffected by
+construction cannot validate it.
+
+### What did not work on the bound, and why it is still worth recording
+
+- **Excluding the empty column from pricing.** With the empty set priced, its
+  score of 0 forces `ObjBound >= 0`, so the certification test `ObjBound <= -mu`
+  is unreachable whenever the cardinality dual is positive, and on one instance
+  that dual was positive in 88 of 98 rounds. Removing the empty column makes
+  certification *possible* and still lost, because the harder pricing problem
+  returns a looser `ObjBound`, which the Lagrangian bound reads directly. The two
+  uses of the pricing model have opposite needs: generation and bounding want an
+  easy problem, certification wants the legal column set. Splitting them, with a
+  reserved slice for one strict attempt at the end, still lost.
+- **A cardinality-aware edge bound** on the pricing problem, `e(B) <= (1/2) sum_v
+  min(deg(v), s-1)`, valid and genuinely tighter than a degeneracy bound, paid
+  nothing. Three separate attempts to strengthen the pricing relaxation all
+  failed, which is the evidence that the pricing relaxation was never the
+  binding constraint.
+- **The missing capacity row.** Adding the pairwise model's capacity constraint
+  to the compact model, `sum_{u in N(v)} w_u (1 - e_uv) <= upper - w_v`, made its
+  bound leave zero for the first time, from 0 to 82 and 0 to 193 on two
+  instances. It still lost, because the regime where it helps is the regime where
+  the other formulation is already dispatched. It does correct the explanation
+  though: the compact relaxation is vacuous partly because of a missing row, not
+  only because of symmetry. Necessary, not sufficient.
+
+### Process lessons that cost real time
+
+- **A build script that exits 0 is not a build that succeeded.** A LaTeX package
+  added to fix a layout warning was not installed; the build failed and produced
+  nothing, while the generator still exited 0. Four experiments were reported
+  with a page count and a warning count read from a stale artifact and a failed
+  log. Verify the artifact and its freshness, not a proxy.
+- **Re-run a verification, do not cite it.** A patch series was verified to
+  rebuild the shipped file byte-for-byte at ten patches, silently stopped doing
+  so when infrastructure commits that improved no metric were committed without
+  being exported, and the stale claim was repeated for nine experiments. Export a
+  patch for every commit that stays in the lineage, including correctness and
+  infrastructure commits a later accepted change depends on.
+- **A probe locates a mechanism; only the full benchmark decides.** A change that
+  improved no incumbent on five instances improved the full tier by 1.8%, and a
+  change that looked neutral on probes regressed the primary tier by 3.8% while
+  improving the secondary one. Probe to find out *why*, measure to find out
+  *whether*.
+- **Chase the diagnostic counter, not the headline.** The regression above was
+  worth more than its verdict because of a secondary count, runs finishing with
+  no incumbent, which rose from one to two. A better heuristic cannot cause that,
+  so the number proved the selection logic was broken rather than the idea.
+
+### Correcting two claims made earlier in this entry's session
+
+Both errors have the same shape: **an incumbent was treated as an optimum.**
+
+- The set-partitioning relaxation was reported tight because its LP equalled the
+  incumbent on five instances at k = 4. At k = 16 it appeared to have a 3.7% gap
+  against an "optimum" of 100 that was merely the best known solution. A better
+  heuristic then found 97, which was proved optimal, and the LP value of 96.33
+  rounds up to exactly that. The relaxation is far tighter than the correction
+  claimed; where the optimum is genuinely unknown, no statement about tightness
+  can be made at all.
+- A gap metric computed as `|obj - bound| / obj` only when `obj > 0` records a
+  proven cut of zero as a gap of 100, the worst possible value for the best
+  possible outcome.
+
+## A finding recorded against a component expires when that component is replaced
+
+This is the most transferable result of the session, and it was sitting unused
+for thirty experiments.
+
+Twenty early experiments tuned solver parameters against the first formulation.
+One of them rejected an emphasis setting decisively, at 67.95 against 54.87, and
+that rejection was then carried forward as though it were a fact about the
+problem. It was a fact about **that model**, which was the only model at the
+time. The session afterwards replaced its central formulation twice without
+revisiting any of those twenty results.
+
+Re-measured on the formulation that now solves most instances, **every** nonzero
+value of the rejected parameter beat the default, on both tiers: 22.678 to 22.063
+and 22.182 on one, 26.276 to 25.853, 25.626 and 25.736 on the other. The setting
+adopted is worth 2.5% of the real-world metric, and nothing about it was hard;
+it had simply been ruled out on evidence that no longer applied.
+
+**The general rule: when a component is replaced, every conclusion measured
+against the old one becomes unsupported, and the backlog of those conclusions is
+worth re-testing before inventing anything new.** A rejection is cheaper to
+re-test than a new idea is to invent, so this backlog is the highest-value queue
+in a long session. Clearing the remaining three parameters produced no further
+reversal that survived both tiers, which is itself the useful bound on the idea:
+one reversal in four re-tests, and the one that reversed was worth more than
+several experiments of original work.
+
+Two details from that sweep are worth keeping separately:
+
+- **A bit-identical metric is information, not a null result.** Setting cuts to
+  aggressive changed nothing to six decimals, because the emphasis setting
+  already adopted raises cut generation on its own. The two knobs are not
+  independent, so their effects must not be read as separable.
+- **A measured property of a model is not a property of the problem.** Turning
+  cuts off was once worth only 1.87%, which was reported as a property of this
+  problem. On a model whose relaxation is vacuous there is nothing for cuts to
+  tighten, so that number described the model. On the current formulation,
+  turning cuts off costs 2.9%.
+- **The one rejection that held, held for a stated reason.** Symmetry detection
+  remains neutral, because the current formulation has no block symmetry by
+  construction. A conclusion backed by an argument about the model survives the
+  model being replaced; a conclusion backed only by a measurement does not.
+
+## When two benchmark tiers disagree, say which you optimised
+
+Three times in this session a change won one tier and lost the other by under a
+percent: an emphasis setting (one tier preferring 1, the other 2), a presolve
+setting (winning the synthetic tier at 22.050 against 22.182, losing the
+real-world tier at 25.717 against 25.626), and a warm-start change. These are not
+noise, since both tiers here repeat bit-identically, and no amount of further
+measurement resolves them.
+
+What worked was to treat the choice as a judgement and record it as one: adopt
+for the tier that matches the stated objective, state the other tier's
+preference and its size, and discard outright when the net is a wash rather than
+carry a non-default parameter for nothing. The failure mode to avoid is picking
+the tier that happens to favour the change and reporting a clean win.
+
+## A vacuous relaxation tells you how to spend the budget
+
+The strongest single result of the later session came from the solver's own log
+rather than from a new idea. On the largest sparse instance the log read
+
+    Root relaxation: time limit, 123218 iterations, 298.97 seconds
+
+The relaxation consumed the entire budget and never finished, at one node. That
+relaxation is also vacuous by construction: setting every assignment variable to
+1/k satisfies every row with no edge cut, so its value cannot exceed a floor
+already in hand. Put together, those two facts answer a budget question *before
+any measurement*: a search phase that cannot finish its root relaxation can only
+pay through branching it never reaches, so its time is worth more to any method
+that yields a bound whenever it is stopped.
+
+Moving a single budget share on that path alone, from 0.3 to 0.6, gave the
+largest synthetic-tier gain since the formulation change, 22.182 to 21.785, and
+0.66% on the real-world tier, with the three near-regular sparse graphs
+improving by 8 to 10 gap points each.
+
+**The general rule: a relaxation you can prove vacuous is not merely weak, it is
+information. It tells you in advance which phase of a hybrid can earn its time,
+which converts a tuning question into a deduction.**
+
+## Do not fit a discriminator on a handful of instances
+
+Six instances sat on that path and split four to two: three near-regular sparse
+graphs wanted the bound phase, one skewed-degree circuit graph wanted the search
+phase, two were already proven either way. No feature separates them. The two
+decisive cases have 2395 and 2048 nodes at average degree 6.23 and 5.98, nearly
+identical, and want opposite treatment.
+
+A threshold drawn from those four points would have produced a better benchmark
+number and a worse program. The change shipped is one share value on a path
+split that already existed. The same caution applies to a density threshold
+adopted earlier in the session: it has no instance in its evidence between
+degree 6.0 and 7.6, so any value in that interval fits every measurement equally,
+and the tier that is unaffected by construction cannot validate it.
+
+## Measurement errors cost more than wrong hypotheses
+
+Final tally over seventy experiments. The hypotheses were mostly sound; the
+instrumentation around them is where the time went.
+
+- **Comparing a short probe with a full-budget run** (three times). Twice the
+  wrong number reached a written report before being caught. A probe at a
+  sixth of the budget said 86% where the tier said 18.5%, which looked like a
+  catastrophic regression and was a unit error.
+- **Running a validation gate against a stale binary** after a build failed, and
+  reporting its clean result.
+- **Comparing against a baseline two experiments old**, which made a correct
+  result look impossible.
+- **Using a reading taken while other solvers were running** to overturn a
+  property established over sixty experiments. Three clean repetitions then
+  agreed to six digits: the tier was exactly reproducible and the reading was
+  contaminated.
+- **Trusting a generator that exits 0** when the build inside it failed, so four
+  experiments were reported from a stale artifact.
+- **Citing a verification instead of re-running it**, which hid a broken patch
+  series for nine experiments.
+
+Three of these are mechanically preventable and now are, by a guard in front of
+the frozen harness: it refuses to measure when the binary is older than the
+source, waits for the machine to go quiet, and prints the tier's time limit on
+every run. Its own first version failed open, reading a process count that could
+arrive as two lines, so the comparison errored and the script measured anyway.
+**A check that fails open is worse than none, because it is trusted: self-test
+it.**
+
+Two are habits rather than checks, and they are the ones worth carrying to any
+project:
+
+- **A measurement that contradicts arithmetic is evidence against the
+  measurement first.** If a change can only lower a per-instance score and the
+  aggregate rises, repeat the run before revising anything. Repeating cost
+  eleven minutes; the alternative cost a public retraction of a correct claim.
+- **When the knob under test changes nothing, the difference is not coming from
+  the knob.** Pool sizes 1, 2 and 5 giving byte-identical output is what exposed
+  the third probe-against-tier mismatch. That check is cheaper and more reliable
+  than remembering which budget a number came from.
+
+## A consumer that discards what the producer earned
+
+Three defects in this session shared one shape: code understating a result it had
+already established.
+
+1. A gap computed only when the objective was positive, so a proven cut of zero,
+   the best possible outcome, was recorded as the worst possible value.
+2. A proof flag gated on pricing certification, although the Lagrangian bound it
+   also computes is valid on its own.
+3. A reported bound taken from the solver alone, so on instances whose
+   relaxation never finishes it reported zero while a floor proven minutes
+   earlier sat unused. Fixing it took two of the hardest instances from a gap of
+   100 to 81.1 and 97.0.
+
+**The general rule: where one component consumes another's output, check whether
+the consumer is throwing away what the producer earned.** None of the three was
+visible from the component that did the work; all three were visible one layer
+up, and the third was found only by reading the logs of the worst instances.
+
+## Environment
+
+C++ with Gurobi 12.0.3, single-threaded solves with a hard `MemLimit` plus an
+address-space `ulimit` so that 36 instances run in parallel without risking the
+machine; peak RSS was only 78 MB per run, so memory never bound. 128 physical
+cores, 755 GB RAM. Graphs of 100 to 400 nodes with average degree 3.6 to 6.0 for the fast
+tier, plus a real-world tier of 14 graphs from 62 to 4096 nodes and average
+degree 3.5 to 43.3.
+
+## A component can matter enormously and still be tuned wrong
+
+The largest single gain of this session, five percent of the real-world
+metric, came from a discarded experiment's control rather than from any
+hypothesis.
+
+The sequence is worth copying. A set of constraint rows is seeded into the
+model before solving, with a budget on how many. Asking whether the budget was
+right, the sweep said no: a larger budget was worse, a smaller one no better,
+the inherited value already best. That is a discard. But the same sweep
+included a control, the budget set to zero, and removing the rows entirely cost
+**23.7%** of the metric.
+
+Those two facts together say something neither says alone. The component
+carries a quarter of the metric, and its size is already right, so the only
+remaining degree of freedom is **how it allocates what it spends**. That
+question had not been asked in seventy-six experiments. The loop walked nodes
+in index order and stopped when the budget ran out, so on the instances where
+the budget actually truncated, the first third of the nodes received every row
+belonging to them and the rest received none. Spending the same number of rows
+as a per-node quota was worth 5.0%; letting each node keep a fixed share of its
+own candidate rows, so the hubs get proportionally more, was worth a further
+2.1%.
+
+General form: **when an ablation shows a component matters and a sweep shows
+its size is right, examine how it allocates.** An arbitrary allocation inside a
+valuable component is the most likely place for a large gain to be hiding, and
+nothing in the metric points at it, because the component is already working.
+
+## Where a constraint enters matters more than how many of them there are
+
+The same inequality family is used in two places in this solver: some rows are
+seeded into the model before the first relaxation, others are separated by a
+callback during the search. Both were measured by ablation in the same session.
+
+- Crippling the callback's separation, to one cut per call over two candidate
+  partners, cost **one unit of bound out of 358**.
+- Removing the seeded rows cost **23.7% of the whole metric**.
+
+Same mathematics, opposite leverage. A seeded row is present before the first
+relaxation is solved and therefore shapes what the root cut loop builds on; a
+separated row arrives afterwards and can only trim what that loop has already
+produced. If a formulation offers both routes for the same family, the early
+route is where the value is, and an experiment that tunes the late route can
+look like a test of the family when it is not.
+
+Earliness is necessary and not sufficient: a counting bound seeded just as
+early bought nothing at all, because the solver derived it unaided. The
+question to ask of a seeded row is whether the solver would have found it.
+
+## A starvation control separates an exhausted mechanism from an unwired knob
+
+Three experiments in a row produced readings identical to six digits, and the
+cause was different each time: a constant swept on a code path the bound does
+not come from, a new separator placed after a `return` and therefore never
+executed, and finally a mechanism genuinely saturated at its default.
+
+Identical readings cannot distinguish these. What distinguishes them costs one
+run: **set the knob to a value that must hurt.** If the metric moves, the knob
+is wired and the mechanism is saturated; if it does not, the knob is not
+reaching the code. Starving the separator moved the bound by one unit, proving
+both that the wiring worked and that the mechanism was nearly irrelevant;
+restricting the root cut rounds moved it by thirteen, proving that mechanism
+real but already saturated.
+
+Corollary, learned the expensive way: **when a change moves nothing at all,
+suspect first that it did not run.** Read the control flow of a callback before
+extending it. In one of these cases a routine already existed, thirty lines
+above the edit, doing exactly what the new code was meant to add.
+
+## A derivation about one element of a set is not a derivation about the set
+
+A clean argument said which rows to prioritise. The constraint is
+`y_uw + y_wv - y_uv <= 1`; when the outer pair is non-adjacent, `y_uv` carries
+no objective, so the row is satisfied for free by raising it, which is the very
+mechanism that makes this relaxation vacuous. Rows on triangles couple three
+variables that all carry objective. Prioritise the triangles.
+
+It lost half the bound on the densest instance, 3350 down to 1681.
+
+The argument is correct about one row in isolation and wrong about a set of
+them, because the free variable appears in many rows at once: raising it to
+satisfy one violates others, so the weakness does not compose and the
+open-wedge rows constrain a great deal collectively. The prioritisation also
+quietly undid a measured result from two experiments earlier, since on a
+clustered graph the triangles sit in the dense neighbourhoods and taking them
+first reconcentrates the budget that spreading had just improved.
+
+**When a derivation contradicts a measurement, the measurement is the thing
+that was actually observed.** Three failures in this session share this shape:
+locally correct analysis, globally wrong conclusion, each overturned by one
+cheap ablation.
+
+## Close a subsystem by naming the knobs tried, not the subsystem
+
+After cut aggressiveness, separator reach and root-round count all saturated on
+one formulation, the session recorded the subsystem as closed and stated that
+its bound was what the formulation yields. Two experiments later the same bound
+rose from 358 to 554, with no new cuts and no new formulation, by spending the
+same rows in a different place.
+
+What had saturated was the cut machinery proper. The allocation of the seeded
+rows was a fourth knob in the same subsystem that the enumeration had missed.
+Recording a subsystem as closed is still worth doing, because it prevents
+re-entry, but the claim should name the knobs actually tried: the enumeration
+is never known to be complete.
+
+## Constants that were picked and never measured have no prompt for revisiting
+
+A finding gets revisited when something it depended on changes. A fitted
+constant gets revisited because it was fitted. **A value chosen once and never
+measured has neither prompt**, and can survive an entire session.
+
+The share of the time budget given to the warm-start heuristic was set when the
+warm start was first added and inherited for seventy-three experiments,
+including several that tuned the machinery directly around it. Measured, it was
+five times larger than needed. A quarter share read identically to a tenth,
+which proved the cap was not binding at the inherited value, so the gain was
+the search phase recovering time the heuristic never used.
+
+Two practical notes. Audit such constants by asking which were ever the subject
+of an experiment, not which look suspicious. And when cutting a heuristic's
+budget, check the safety property explicitly: a run left with no feasible
+solution shows up in an aggregate gap as difficulty, not as failure.
+
+## Standing after eighty experiments (superseded below)
+
+| tier | baseline | best | change |
+|---|---|---|---|
+| synthetic, n <= 400, 60 s limit | 64.93 | 21.73 | **-66.5%** |
+| real-world, n <= 4096, 300 s limit | 34.49 | 23.03 | **-33.2%** |
+
+Twenty-three changes kept of ninety tested. Most of the real-world gain came from
+four places: a hybrid that spends part of the budget deriving a proven floor
+from a Dantzig-Wolfe relaxation before branch and bound starts, a pairwise
+formulation used wherever the assignment one is hopeless, a warm start that
+offers the solver only partitions its own model accepts, and the allocation of
+the seeded constraint rows described above. The proven frontier moved much less
+than the gap did, from four instances to five, and the honest summary is that
+quality improved far more than reach.
+
+## Measure the measuring instrument before trusting a small margin
+
+Eighty experiments in, a change that added one line of output and two clock
+reads moved the primary metric by **0.13%**. The same binary run twice differs
+by **0.007%**.
+
+The cause is systematic rather than random. One phase of this solver is
+budgeted on wall clock, deliberately, because accumulating only the solver's
+own reported runtimes let it overrun the limit it was given. A single flush per
+run therefore changes how many pricing rounds fit in the slice, which changes
+the column pool, which changes the result. So the tier is reproducible for a
+fixed binary and comparable across binaries only above roughly a fifth of a
+percent.
+
+Three consequences worth carrying into any session:
+
+- **Differences below the band are inconclusive**, not small improvements. The
+  very next experiment produced a 0.006% difference that would otherwise have
+  been recorded as a win.
+- **"Reproducible to six digits" is a claim about repeated runs, not about
+  comparisons.** Both are true here and only one of them is what a verdict
+  rests on, and for twenty experiments the distinction was being used wrongly.
+- **Measure each tier's own band.** The synthetic tier here reproduces
+  *exactly*, twice to six digits, so a 0.34% difference on it is a real effect;
+  the real tier, with five times the budget, is the noisier of the two. The
+  intuition that a longer benchmark is a steadier one was simply wrong, because
+  what makes it noisy is the wall-clock phase, not the length.
+
+A related bookkeeping trap: a metric that is carried forward rather than
+re-measured, because an experiment was judged on another tier, is
+indistinguishable from one that was measured. Seven entries here cited a
+synthetic figure belonging to an earlier commit before an unrelated re-run
+exposed it. **Mark a carried number as carried.**
+
+## A wasted resource is not an opportunity until something is waiting for it
+
+Instrumenting the budget split revealed that when the bound-deriving phase
+finishes early, the remainder is handed to neither phase: one run certified in
+2.4 seconds of a 90 second slice and the search was still given only its fixed
+share, so the run used 212 seconds of its 300.
+
+Fixing it changed nothing measurable, and the per-instance check says why: the
+runs that finish early are the easy ones, which prove optimality inside the
+reduced share anyway. The waste was real and sat precisely where nothing needed
+it.
+
+This happened twice in three experiments. **Finding that a resource is wasted
+says nothing about whether anything was waiting for it**, and the appealing
+next step, fixing the waste and claiming the fix, is wrong both times.
+
+## A component's own output is not the objective
+
+Within the bound-deriving phase, only one part produces a bound, and it runs
+only once the cheap part goes dry, which on most instances never happens: 24 of
+42 runs spent their entire slice and reported no bound at all. Capping the
+cheap part worked exactly as intended. Bounds became more numerous, 18 of 42 to
+22, and markedly better, with new values of 640, 367 and 278 where the previous
+best below the maximum was 277.
+
+The primary metric got **2.9% worse**, and one instance accounted for most of
+it: a stronger bound is a stronger row in the model that consumes it, and there
+the constrained search reached exactly the floor it was given where the
+unconstrained one had found far more.
+
+I had chosen the component's own output, bound count and bound quality, as the
+signal to optimise, because that is what the component produces. Both targets
+were hit and the objective lost. Had the experiment stopped at the component's
+metric it would have shipped a regression labelled a success.
+
+Related and equally transferable: **a provably valid lower-bound row is not
+reliably helpful.** Removing it costs 0.93% across the tier, so it prunes on
+most instances; on one instance it has now twice destroyed several hundred units
+of bound, once as a counting row and once as a stronger floor. Validity and
+strength do not predict which happens.
+
+## Ask for a different source, not more of the same
+
+Two consecutive refutations shared a shape that only became visible from the
+experiment that followed them.
+
+Every partition this solver produced came from one heuristic, run 48 times with
+different seeds and preconfigurations. On the instance nearest a proof it
+plateaued at 259 while 255 was known to exist. Two experiments then asked for
+more of it: spread the trials across more preconfigurations, and raise the
+solver's own feasibility effort. Interleaving lost 0.34%, and the feasibility
+effort was identical at ten times the default, at the default, and switched off
+entirely, which a starvation control confirmed rather than a null reading.
+
+The third experiment asked for a *different* source. The column generation pool
+already held feasible blocks; its master's rows already defined a partition; so
+solving that master over its own columns as an integer program assembles a
+partition rather than searching for one. It returned **253** at the first
+attempt, beating the 48 trials (259), a full search of the pairwise model (254)
+and the hybrid at four times the budget (255), and it cut that instance's gap
+from 3.09% to 0.79%. On another instance the assembled partition meets the
+bound the same phase proved, so optimality now follows with **zero search
+nodes**.
+
+The generalisable form: when a producer plateaus, count how many genuinely
+distinct producers the system has. Breadth within one source, and more effort
+spent on one source, are the same request. Note also the cost asymmetry: the
+principled fix for the underlying weakness, a relaxation degenerate under block
+relabelling, is branch and price and amounts to a rewrite, while this reuses a
+pool that was already being built and spends ten seconds on a small integer
+program.
+
+## Optimise the objective, not the proxy you can move
+
+After twenty experiments of steady progress the gap had fallen by nearly a
+third while the number of instances *proved* had not moved at all. Gap is what
+the harness measures; proofs are what the work is for.
+
+Stopping to ask what blocked the nearest instances was worth more than another
+sweep. Re-running the three closest at four times the budget showed that their
+incumbents were not optimal, which relocated the problem from the bound, where
+roughly fifteen experiments had been spent, to the incumbent. Tracing the
+phases on one of them then relocated it again: the search explored 575 nodes in
+210 seconds at about 900 simplex iterations a node, so neither end moved
+because a single relaxation is expensive, not because any mechanism was
+missing. Three diagnostics in a row each overturned the working model, and the
+change that followed them was the largest of the stretch.
+
+**Periodically re-derive what actually blocks the goal.** A proxy that has been
+improving for twenty experiments is the most comfortable place to keep working
+and not necessarily the place where the goal is lost.
+
+## A regression gate covers the paths its cases exercise, and says nothing about a new one
+
+Fourteen instances of known optimum had passed after every change for ninety
+experiments, so the gate had become the thing I trusted before believing a
+number. Then a branch-and-price search was added, and three separate defects in
+it each produced a lower bound *above* the optimum: a tree that reported 259
+against an optimum of 252, a node bound taken from an unconverged restricted
+master (an upper bound on that node's relaxation, never a lower one), and an
+infeasible master read as an empty subtree when a merge branch had merely
+switched off both singletons. The gate passed 14 of 14 through all three,
+because its instances are small enough that the new code path is never reached.
+
+What exposed the first defect was checking one instance whose incumbent was
+known from an earlier run, by hand, against the bound being claimed.
+
+The lesson is not that the gate was badly chosen. It is that a regression gate
+is evidence about the paths its cases exercise, and a new search procedure is by
+construction a path none of them exercised. Adding one means adding its own
+adversarial check at the same time: force the new path on with a deliberately
+wide trigger so the existing cases do reach it, and confirm the known answers
+survive. Doing that afterwards, on the next change, is doing it too late. A
+bound above a known optimum is the one error class that cannot be caught by
+reading the bound logic, because in all three cases the bound logic was right
+and its surrounding bookkeeping was wrong.
+
+## Two phases sharing a budget are not two independent consumers of it
+
+A floor phase was given a fixed thirty percent of the time limit, and the figure
+looked like an obvious thing to tune. Both directions were tried on the same
+instance. Extending the floor while its bound was still climbing cost that
+instance 2.78 to 4.44. Stopping the floor once its bound had stalled, handing
+the remainder to the search, cost the same instance 2.78 to 5.56.
+
+Both lost because the floor phase's output is an *input* to the search, handed
+over as a row. Time moved out of the floor does not arrive at the search as
+extra time; it arrives as extra time and a weaker row. On that instance the
+floor fell from 157 to 153 and the search, with forty more seconds, returned a
+worse bound than it had with four more units of floor. A split between phases
+that feed each other is not a split between competing consumers, and a knob that
+loses in both directions is at a local optimum and should be left alone.
+
+## A trigger reading "still improving" selects the phase that is losing
+
+The extension above fired when the bound had improved recently, which sounded
+like evidence that continuing was worthwhile. It is first of all evidence that
+the phase has *not converged*, and on this problem the instances where the floor
+phase has not converged are precisely the ones where it is the weaker of the two
+ends and the search earns the bound. So the rule spent more time on the losing
+phase exactly where the other was winning, and the one instance it helped was
+the one whose floor was genuinely productive.
+
+Checking which cases a condition fires on, rather than only that it fires, would
+have inverted the prediction before the experiment ran. "Still improving" and
+"worth continuing" are different propositions, and on a two-phase method they
+can be anti-correlated.
+
+## A change can improve most cases and still be correctly rejected
+
+One experiment improved seven of forty two instances and harmed three, and lost.
+The objective is a shifted geometric mean of percentage gaps, which treats a
+doubling from 2.78 to 5.56 as a far larger move than a fall from 97.6 to 95.1.
+The metric therefore pays most for protecting cases that are nearly solved and
+almost nothing for progress on hopeless ones.
+
+For a session whose aim is proofs that weighting is the right one, and the
+verdict stands. But it is worth knowing explicitly rather than discovering it
+through a surprising rejection, because it tells you which changes can ever win:
+on this objective, a change that trades a near-proof for broad improvement
+elsewhere is unwinnable however many cases it helps. State what the aggregate
+rewards before reading a per-case table, or the table will look like it
+contradicts the verdict.
+
+## An objective row propagates nothing when it pins no variable
+
+Asking the decision question instead of the optimisation one, by adding a row
+stating the cut is at most one below the incumbent, is a strong technique and
+did nothing here: it fired on two of forty two runs and settled neither. The
+reason generalises. Propagation pays on a row that pins variables, and this
+objective is a sum over hundreds of unit-coefficient edge terms, so bounding it
+below a threshold forbids no individual assignment and leaves nothing to deduce.
+The technique belongs where the objective is tight over few variables. Sixty
+four more explored nodes was the whole of the benefit.
+
+## Instrumentation can freeze without lying
+
+Two readings nearly became results. A reported `runtime` field was assigned
+inside the pricing loop, so it froze when that loop ended and a subsequent phase
+that consumed 223 seconds appeared to cost zero; only `/usr/bin/time` showed the
+301 seconds actually elapsed. Separately, a guard script re-aggregates the
+previous run's logs before a new run overwrites them, so grepping a summary
+early returns the *last* experiment's number, correctly formatted and entirely
+wrong for the question being asked.
+
+Neither was caught by reasoning. Both were caught by an independent measurement
+and by waiting for a completion marker. When a number will decide whether a
+change is kept, it is worth asking what would have to be true for the instrument
+to be reporting a stale or partial value, and checking that cheaply, before the
+number enters a table.
+
+## Keep per-case measurements, not only the aggregate
+
+For most of this session a tier run produced one number and overwrote the
+per-case logs. A one percent regression then had to be re-run to discover that
+it came from two cases out of forty two, one of which the change had plainly
+improved. The diff between two per-case tables located the mechanism in one
+reading; the aggregate alone could not have, at any length.
+
+Snapshot the per-case results after every benchmark. The cost is a directory
+copy, and the alternative is paying for a second full run whenever a result is
+surprising, which is exactly when understanding it matters most.
+
+## A bound that cannot see eigenvalue multiplicity is not a bound
+
+The strongest remaining idea was a perturbed eigenvalue bound: for any vector
+of node weights summing to zero, half the weighted sum of the smallest
+eigenvalues of the perturbed Laplacian is a valid lower bound on the cut. It is
+cheap relative to search and it is strong exactly where the label relaxations
+give nothing.
+
+The first implementation used single-vector Lanczos with a residual correction,
+on the reasoning that correcting a Ritz value by its residual norm certifies an
+eigenvalue near it. That is true and it is not what the bound needs. The bound
+needs the k *smallest* eigenvalues, and a Krylov space built from one start
+vector meets each eigenspace in at most one dimension, so a Lanczos run cannot
+see multiplicity at all. On a graph with 396 connected components, and hence
+396 zero eigenvalues, it returned 10.8 where the true value is 0.
+
+The consequence is worse than a weak bound. A run records a proof when its
+bound reaches its incumbent, so an inflated bound shrinks every gap and
+manufactures proofs at the same time, and the headline numbers all improve
+together. The 14-case regression gate passed throughout, because its graphs are
+connected with simple spectra.
+
+What caught it was a sweep over every run in the tier asking whether any bound
+exceeded a known feasible cut. That check now runs after anything that touches
+a bound, and it is the only one of the three gates here that can see this class
+of error.
+
+The sound version computes every eigenvalue by Householder reduction and a QL
+sweep, which returns multiplicities by construction, and subtracts a rounding
+margin so the result is a lower bound in floating point as well as in theory.
+It scored very slightly better than the invalid one, so the error bought
+nothing even before it was caught.
+
+## A better bound can make a solver worse through a path unrelated to its correctness
+
+Having made the eigenvalue bound sound, handing it to the search made two runs
+much worse: on one instance the final bound fell from 647 to 191 when the
+search was given a correct floor of 191. The obvious explanation, that the
+cubic eigenvalue solve had stolen the time, was wrong, and so was the first
+gate built on it.
+
+There were two side channels, and both had to be closed before the gain
+appeared.
+
+The first was the portfolio's own abandon rule, which asked whether the search's
+bound had left the floor it was handed and yielded the budget if not. That rule
+was written when the floor could only come from the rival formulation, where it
+is good evidence: a search that cannot beat what the other method already
+achieved is not earning its time. A floor obtained by an unrelated relaxation
+carries no such evidence, but the rule could not tell the two apart, so a
+*stronger* bound made a working search look stuck and it quit after 56 nodes.
+The tell was in the log all along, as a runtime of 125 seconds against a limit
+of 300.
+
+The second was that the floor is also added to the model as a row. It is a
+single dense constraint over every edge variable, and with it the root LP spent
+four times the simplex iterations and finished sitting at the row's own value.
+Removing the row changes no reported bound, because the reporting path already
+lifts any bound to the proven floor, so the row buys only pruning, and it was
+not buying any.
+
+The two are coupled, which is why neither alone showed a gain: with the rule
+fixed and the row still present the run still ended at 191.
+
+The general shape is worth naming. A new bound can be valid, and can still cost
+you through any machinery that was written when bounds came from one place and
+quietly assumes they still do. No validity check sees this, because nothing is
+invalid. Only a per-instance comparison against the version without the change
+does, and only if you read what the run *did* rather than the number it
+reported.
+
+## Gate on what you are trying to predict, not on a proxy that happened to separate your sample
+
+The eigenvalue phase costs cubic time, so it has to be spent only where it
+pays. The first gate asked whether the *pricing* floor was weak. That is the
+wrong question: the phase competes with the search, so what matters is whether
+the *search* will be weak, and the two differ.
+
+A same-binary control with the phase switched off showed it winning by
+hundreds to thousands where the search fails and losing where the search works.
+In that sample the separator looked like instance size, since the search won on
+the two instances of 198 and 453 nodes and lost on those of 769 and 1133, so a
+size gate went in between them and the change turned from a 1.0 percent loss
+into a 5.6 percent gain. The benchmark resolves the crossover no more finely
+than that interval, which is worth stating rather than quoting a threshold.
+
+Raising the ceiling later showed size up as the proxy it was: the same graph
+wants the phase at one value of k and not at another, which no property of the
+instance can express. A gate on an instance property cannot answer a question
+about a run.
+
+Note also that the control has to be the same binary with the feature off, not
+the previous best. The previous best here was measured before an unrelated fix,
+and comparing against it would have charged this change for someone else's
+difference.
+
+## Three gates, and what each one cannot see
+
+This session converged on three checks, and the instructive part is that each
+caught a class the others could not.
+
+- A 14-case regression gate of instances with known optima. It catches an
+  answer that is simply wrong. It said nothing about three soundness bugs in a
+  branch-and-price implementation, nor about the invalid eigenvalue bound,
+  because its cases never reach those paths. It is a regression test, not a
+  safety net.
+- A validity sweep over every run in the tier, asking whether any bound exceeds
+  a known feasible cut. This is the only check that sees an inflated bound, and
+  the only one that could have caught the Lanczos error.
+- A rebuild of the published patch series from the baseline commit, checked byte
+  for byte against the shipped file. This caught two commits that had never been
+  exported, one of them behavioural: anyone applying the series would have got a
+  program reporting a bound of 0 where the shipped one reports 179. Worth noting
+  that a patch cut from a commit written on top of a later-reverted experiment
+  does not apply to the series at all and has to be re-cut against it.
+
+Each was added after the class of error it catches had already occurred.
+
+## Standing after one hundred and ten experiments
+
+Baseline geometric mean gap 34.49 on the real-world tier, now 20.77, with the
+hundred and tenth experiment measuring. Five of forty two runs proven optimal.
+
+What is settled by measurement rather than left open:
+
+- Both label-based relaxations are vacuous on these graphs. Every node
+  fractionally in every block satisfies each row with nothing cut, so the root
+  bound is zero on every instance at every k, by hand and not by experiment.
+- The Dantzig-Wolfe relaxation is tight. On the instance nearest a proof it
+  certifies at 250.76 against an optimum of at most 252, which also proves that
+  no further column generation can close that instance.
+- Branching in the master, by Ryan and Foster's rule, is therefore the only
+  remaining remedy there, and it costs about fifteen seconds a node: 223 seconds
+  buys fifteen nodes where a proof needs a tree of another order. Correct, and
+  irreconcilable with a 300 second budget.
+- The perturbed eigenvalue bound is the only technique found here that gives a
+  real bound where both label relaxations give zero, and it is worth two to nine
+  times the pricing floor on the instances where that floor is near nothing.
+  It is useless where the pricing floor is already close to the incumbent.
+- The time split between the two phases is at a local optimum, losing in both
+  directions.
+- Closed with the knobs named: cut machinery on the pairwise path, Gurobi's
+  symmetry detection, cuts, presolve, heuristics, and the LP algorithm, where
+  barrier costs one instance fifteen points of gap because the basis every later
+  node needs has to be recovered by crossover.
+
+## A phase inserted into a pipeline whose budgets already summed to the limit
+
+The pipeline gave its first phase `frac` of the time limit and its second
+`1 - frac`, which sums to the budget by construction. A third phase was later
+inserted between them, and its time was pure addition: every run that used it
+exceeded the limit it was given, by up to 145 seconds on a 300 second budget,
+while the control runs it was compared against had the phase switched off and
+kept to the limit. Four experiments were accepted on those comparisons.
+
+Two things kept it hidden. The harness allowed the nominal limit plus 120
+seconds, a sensible allowance for process startup that quietly absorbed most of
+the overrun. And the program's own result line reported the solver's runtime,
+which is true of the final phase and silent about the two before it; that field
+was read as the run's duration for four experiments.
+
+Re-measured with both sides held to the same limit, the phase was still worth
+seven percent, so the conclusions survived. That is luck rather than process.
+
+Transferable: when adding a phase to a pipeline under a time limit, state where
+its time comes from and check that the shares still sum to the budget. Time
+runs end to end from outside the program, against the nominal limit, before
+reading any comparison off the harness. Do that before measuring the
+benchmark's noise: whether the limit is enforced is the more basic property of
+the two, and the refinement is worthless if it is not.
+
+## A gate justified by a proof about the wrong quantity
+
+A gate skipped the eigenvalue bound on any graph with at least k connected
+components, reasoning that such a graph has k zero Laplacian eigenvalues and so
+a bound of zero. The reasoning is correct about the unperturbed Donath-Hoffman
+bound. The code computes a perturbed one, and adding a diagonal whose entries
+sum to zero is precisely what can lift those zeros. On one instance the gate
+returned nothing where the ascent returns a bound of 3571 against an incumbent
+of 6103, forty points of gap.
+
+Being provable made it harder to catch rather than easier. A tuning constant
+invites a probe; a derivation invites none, so the gate shipped on a proof plus
+a single instance where the ascent genuinely cannot help. It also shipped in
+the same commit as a change worth 5.6 percent, so the aggregate endorsed a
+commit holding both a large gain and a loss, and the loss stood for ten
+experiments.
+
+Transferable: when a derivation justifies skipping work, name the quantity it
+is about and confirm the code computes that one rather than a variant. Measure
+a gate anyway, on an instance where the skipped work could plausibly pay. Never
+put a gate and an improvement in one commit, because the metric cannot separate
+them.
+
+## Stopping rules need the exit path the instance actually takes
+
+Two stopping rules in this session were keyed on a stall counter that advances
+only when the ascent accepts a step. The first also counted rejections, and
+stopped a monotone ascent early: more budget, worse bound, which is impossible
+for a monotone process and was the signal that found it. The second was aimed
+at an instance whose ascent never accepts a step at all, since every trial is
+rejected and the step size halves until the loop leaves by that threshold
+instead; it made no difference to the second, at any setting.
+
+The rule that worked was keyed on the quantity that decides the outcome rather
+than on the loop's bookkeeping. The reported bound is the floor of a continuous
+value, so a value below one cannot produce any bound however long the ascent
+runs, and giving up there forfeits nothing.
+
+Transferable: before writing a stopping rule, determine which exit path the
+target case actually takes, by measurement rather than by reading the loop.
+Prefer a condition on the quantity that determines the result over one on a
+counter that approximates it.
