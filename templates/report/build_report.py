@@ -271,10 +271,18 @@ def write_accepted(s, exps, base, gen):
     (gen / "accepted.tex").write_text("\n".join(L) + "\n")
 
 
+# Common non-ASCII characters in source code and comments, mapped to ASCII stand-ins so that
+# pdflatex can set them in the diff listings. Anything else still becomes "?".
+ASCII_MAP = {"\u2014": "--", "\u2013": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+             "\u2026": "...", "\u2192": "->", "\u2190": "<-", "\u00b5": "u", "\u03bc": "u", "\u00d7": "x",
+             "\u2264": "<=", "\u2265": ">=", "\u2260": "!=", "\u00a0": " "}
+
+
 def clean_diff(text):
     """Drop the commit header of `git show`, keep only the diff, and make it pdflatex-safe."""
     i = text.find("diff --git")
     text = text[i:] if i >= 0 else text
+    text = "".join(ASCII_MAP.get(c, c) for c in text)
     return "".join(c if (32 <= ord(c) < 127 or c in "\n\t") else "?" for c in text)
 
 
