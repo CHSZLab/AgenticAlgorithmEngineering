@@ -1598,3 +1598,156 @@ it is a false discard, not a visible error. Printing what an edit changed is
 necessary and not sufficient; the print has to be read before anything downstream
 is trusted. Put the edit, its build and its gate in one command whose output is
 read, and the commit and the benchmark in the next.
+
+## Know which instances your aggregate actually weighs
+
+A shifted geometric mean of relative gaps is dominated by the instances that are
+already close to a proof. One change here improved seven instances and worsened
+four, with the improvements far larger in absolute terms: a bound on a 2048-node
+instance rose from 97 to 147. The aggregate still got worse, because the
+instance that moved from a 1.05 percent gap to 4.10 is a factor of four while
+fifty points of bound against an incumbent of 502 is a factor of 0.88.
+
+That is not a defect in the metric. The goal was proven optimality, 147 against
+502 proves nothing, and 285 against 285 proves everything, so the metric and the
+goal agree, and they agree on weighting the near-proven instances heavily. The
+practical consequence is that the probe set for every later hypothesis should be
+the handful of instances within a few percent of a proof, not a cross-section of
+the suite. Work this out early: it took 157 experiments here, and several
+hypotheses before that were judged on tier runs whose verdicts had been decided
+by three or four instances all along.
+
+## Identify the one number a phase exists to produce, then stop trading it
+
+Column generation's pricing subproblem exists to produce one quantity: a bound on
+the best reduced cost, because that is what turns the master's value into a valid
+floor. Three consecutive experiments tested changes to how that subproblem is
+solved, and their outcomes line up exactly with whether they touched it:
+
+- Giving the solver a cutoff at the certification threshold, turning the search
+  from "find the maximum" into "show nothing clears this bar": bit-identical on
+  five instances. It leaves the bound alone and is neutral.
+- Stopping at the first column that clears the bar: certified two instances that
+  previously needed twice the budget, and collapsed two others, because
+  first-found columns are poor columns and the master then converges more slowly.
+  1670 rounds reached a worse bound than 648.
+- Setting a ten percent relative gap on each pricing call: five of six
+  near-proven instances worse, two of them much worse.
+
+The third was the clearest error and it was in the reasoning, not the code. The
+argument was that the bound stays valid however early the call stops, which is
+true and irrelevant: a ten percent gap leaves the bound roughly ten percent above
+the true maximum, and the floor is computed from that bound directly. The call
+was asked to be sloppy about the only number it exists to compute. Before tuning
+a subproblem for speed, name the quantity the rest of the algorithm consumes from
+it, and check whether the knob degrades that quantity or merely the time.
+
+## Four mechanisms, all real, all on the wrong side of the same boundary
+
+Faster nodes, cheaper rows, more pricing rounds, and a smaller master were each
+implemented and each measured as working:
+
+- Removing provably redundant linking constraints: the frontier moved by nothing.
+- Pruning non-basic columns with positive reduced cost from the master: 66
+  percent more rounds on one instance, 37 on another, columns halved.
+- A relative gap per pricing call: calls end sooner.
+- Dropping a model whose relaxation is vacuous: nodes get cheaper.
+
+Every one of them accelerates a search that was never going to terminate. The
+pruning result states the boundary most sharply: the master is the bottleneck
+exactly where thousands of cheap heuristic columns accumulate without the exact
+pricer ever being called, which is to say exactly where no certificate is coming;
+where the floor does bind there are only a few thousand columns and nothing to
+prune. When several independent speedups all fail to move the objective, stop
+looking for a faster one and ask what the objective is actually waiting for.
+
+## Two good things that cannot both be true
+
+Relaxing the master's equality rows to covering rows was worth more than a point
+of geometric mean, because it bounds the dual space. A covering row in a
+minimisation also forces its dual to be non-negative.
+
+A later experiment derived a valid reduction for the pricing subproblem: a node
+whose best possible marginal contribution to any block is negative appears in no
+optimal column and can be fixed out. That best case is the node's dual, minus
+half its degree, plus the smaller of its degree and one less than the maximum
+block size. With non-negative duals and a degree below the block size, that
+expression is at least half the degree and never negative. The reduction fired on
+one variable out of 105.
+
+Neither result is wrong and neither is reversible without giving up the other.
+Worth recording as a shape rather than a fact: an earlier accepted change can
+close a later line of attack silently, and the only way to notice is to work out
+the sign conditions before implementing.
+
+## A pairwise model's memory is a hard scaling wall, not a tuning parameter
+
+A formulation with one variable per node pair costs about 0.8 GB per million
+pairs in a commercial solver: 2.78 GB at 2395 nodes, 4.08 at 2851, 6.65 at 4096,
+and an out-of-memory exception against a 10 GB cap once lazily separated cuts
+accumulate over a longer budget. On the largest instances it explored a single
+node and added nothing above the floors it inherited, measured across 11 runs.
+
+Skipping it above three million pair columns left every affected bound
+bit-identical and took peak memory from 6.65 GB to 0.23. The decisive argument
+was not the memory already measured but the arithmetic ahead: at a hundred
+thousand nodes the model needs five billion columns, so no budget could build it
+at all. A component that contributes nothing on the largest instances available
+and cannot exist at the sizes in the brief is not a parameter to tune. Check that
+arithmetic against the target size at setup, not at experiment 153.
+
+## A tight balance constraint makes a covering solution a partition
+
+With a three percent imbalance allowance, k times the per-block capacity is about
+1.03 times the number of nodes, so k blocks that cover every node have almost no
+room to overlap. Measured directly: across five instances the number of nodes
+appearing in two selected columns was zero every time.
+
+This was discovered while repairing what looked like a defect, namely that the
+code assembling a partition out of selected columns rejected any solution with a
+repeated node. The repair was a no-op, and the claim that it fixed a real failure
+had already been written into the report on the strength of reading the code. The
+useful residue is the structural fact: a covering relaxation adopted for its
+better dual bound gives up nothing on the integral side when balance is tight.
+
+## A mechanism can be real in the code and absent in the data
+
+Three separate times in ten experiments, a mechanism was traced correctly through
+the source and then measured as not occurring: the assembly's overlap rejection
+fired zero times, the pricing reduction fired once in 105 variables, and a
+diagnostic once reported zero pricing rounds because the code prints no per-round
+line for the regex to match. In each case a one-line counter settled it in a
+single run.
+
+Read the code to form the hypothesis, then count the occurrences before writing
+the claim down, especially before writing it into a deliverable. The habit that
+caught all three was cheap: print what you believe is happening, run once, and
+read the number before building anything on it.
+
+## Verify that launched work actually started
+
+A 42-run measurement was launched with `xargs -P 16 bash -c` over an exported
+shell function. The function was exported; the variable holding the output
+directory was not, so inside each fresh shell every path became `/name.txt`,
+every write was denied, and the script finished in under a second. The completion
+watch then reported, correctly and uselessly, that all runs had finished.
+
+After launching long work, wait a few seconds and check three things before
+trusting any later notification: that processes are running, that output files
+exist, and that the log holds no permission or missing-file errors. One command.
+Prefer a plain loop that backgrounds jobs in batches with an explicit wait over
+exported functions and `xargs`, because the plain loop keeps every path in the
+shell that uses it.
+
+## Standing after one hundred and sixty experiments
+
+Geometric mean gap on the real-world tier 34.49 at the baseline, 17.44 now, with
+6 of 42 proven inside the 300-second budget and 8 of 42 at 1800 seconds. The two
+instances that the longer budget adds are exactly the ones phase measurements had
+predicted, which is the first frontier prediction here confirmed by an
+independent run rather than inferred.
+
+The largest instance proved has 1589 nodes and 396 components, so it is proved by
+packing components into blocks rather than by search; the largest connected
+instance proved has 112 nodes. Both numbers belong in any honest report of a
+frontier, and the first should never appear without the second.
