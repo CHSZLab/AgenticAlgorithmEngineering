@@ -26,8 +26,9 @@ exception allowed most-neighbors to break equal-count ties differently. No tie c
 
 ## What Worked
 
-Primary metric 0.740 to 0.277 (2.7x) over 7 experiments, measured in the final full run. Five of
-the six changes were kept.
+Primary metric 0.740 to 0.277 (2.7x) over the first 7 experiments, measured in the final full
+run. Five of the six changes were kept. Experiments 008-011 went back to the agent step and
+kept one more change (6 below).
 
 1. **Most-neighbors: read k positions once, then test each pair once (22.8x component,
    27.6x at k = 200: 12.7 ms to 0.46 ms per pick).** Copy every candidate's position into a
@@ -55,6 +56,15 @@ the six changes were kept.
 5. **Distance targeting: cache the per-candidate agent reference (-17%), then use the cached
    `Transform` in the distance read (-12%).** A later experiment replaced the lazy cache with
    an inspector-wired field, for the codebase's wiring rules. The time didn't change.
+6. **Separation neighbor buckets: an open-addressing table instead of
+   `Dictionary<long, int>` (-5.5% of the whole agent step).** Each agent's separation query
+   looks up the 3x3 window of spatial buckets around it, so 9 lookups per agent per step.
+   Under editor Mono, a `Dictionary` lookup with a `long` key pays a comparer call for the
+   hash and another for each equality test. A power-of-two table kept at most half full,
+   with an inline integer hash and linear probing, makes each lookup a few array reads.
+   Bucket membership and visit order don't change, so the output stayed bit-identical. A
+   new test that rebuilds one table in place over a different layout was needed: the
+   existing tests all passed with the per-rebuild clear removed.
 
 Method notes that saved time:
 - **Several components in one run, each judged on its own number and hash.** Each change
@@ -63,6 +73,10 @@ Method notes that saved time:
 - **Same-load control for small gains.** The machine was shared, with load averages from about 20 to
   170 on 10 cores. For changes under about 10%, rerun the previous best at the same load and
   compare against that, not against an earlier reading.
+- **Interleave A/B pairs when the load moves.** Later in the session the load average swung
+  between 20 and 65 within minutes, and one control run per experiment drifted by +-5%, as
+  large as the effects. Alternating parent and candidate for three pairs gave -4.6%, -7.4%
+  and -4.4%: every pair agreed on the sign, which one-off controls had not shown.
 - **Keep the harness out of the normal test run.** It was a test marked `[Explicit]`, so the
   regular suite reports it as skipped, and it needs no production seams.
 
@@ -95,6 +109,16 @@ collider component reads 5% high. Run-to-run noise at normal load was 1-6% per c
   inline. Rewritten as plain scalar floats it was neutral (-1.5%, inside noise), so the
   simpler original stayed. On an open grid nothing was blocked, so the original rarely ran
   the expensive branch in the first place.
+- **Summing the separation push inside the neighbor query (-2%, predicted -8..-12%;
+  discarded).** Dropping two `List.Add` calls per neighbor and a second pass that read the
+  lists back through `IReadOnlyList<T>` barely moved the step. Adding to a reused, presized
+  `List<T>` is cheap even here. The cost sat in the bucket lookups (6 above), and the fused
+  pass duplicated the whole query loop for 2%.
+- **Batching the per-step snapshot's world-to-grid conversions (no gain; discarded).** Reading
+  the grid's transform once per step instead of once per agent, plus a cached `Transform`,
+  measured 1.86 and 1.88 ms against a same-load control of 1.85 ms. An isolated probe had put
+  conversions at about 0.7 us per agent. Probe numbers taken one piece at a time overstated
+  what removing that piece saves inside the full step.
 - My predictions undershot the engine-call wins (most-neighbors, blend) and overshot the
   win from caching a short hierarchy walk. In this runtime, count native-boundary crossings
   per inner-loop iteration first. Arithmetic barely shows.
