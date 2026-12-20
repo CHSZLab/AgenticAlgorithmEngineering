@@ -1751,3 +1751,117 @@ The largest instance proved has 1589 nodes and 396 components, so it is proved b
 packing components into blocks rather than by search; the largest connected
 instance proved has 112 nodes. Both numbers belong in any honest report of a
 frontier, and the first should never appear without the second.
+
+## When every direction trades, you are at a local optimum, and that is a finding
+
+Seven consecutive experiments changed something about how the pricing subproblem
+is solved, and every one of them moved at least one instance up and at least one
+down:
+
+| change | gained | lost |
+|---|---|---|
+| empty set excluded from pricing | 7 instances | 4 instances, net worse |
+| stop at first column clearing the bar | certified 2 | collapsed 2 |
+| relative gap per call | 1 | 5 of 6 near-proven |
+| degree cap row on the relaxation | 2 at k=4 | 2 at k=16 |
+| stronger greedy, drop and regrow | first incumbent under 253 | a proof |
+| perturb only the restarted pass | 2 | the same proof |
+| solver told to work on the bound | 2 | 4, including the proof |
+
+The two instances that keep changing places are the same pair every time. One
+prefers the accepted configuration and the other prefers almost any perturbation
+of it. The configuration in place is therefore a local optimum with respect to
+every available knob, and what it embodies is a choice: one instance's proof over
+four points of another's bound. Under a metric that weighs proofs that is the
+right choice, and it is worth stating as a choice rather than as a frontier.
+
+The practical rule: once three or four independent knobs have each produced a
+trade rather than a gain, stop proposing knobs. Further ones are not more likely
+to work; they are samples from the same distribution, and the cost of each is a
+full benchmark run.
+
+## Combining three discarded mechanisms can still be a win
+
+The only new proof in a long stretch came from three ingredients that had each
+been measured as a failure on its own:
+
+- Excluding the empty set from the pricing problem: 2.2 percent worse alone.
+- Stopping at the first column that clears the certification bar: certified two
+  instances and collapsed two others.
+- A node-count threshold already in the code to choose between a covering and an
+  equality master, kept earlier for an unrelated reason.
+
+Confined to the first half of the pricing phase and to the equality master, the
+combination proves an instance at its true optimum inside the budget where phase
+measurements had said it needed twice that, improves a second instance, and
+leaves every covering instance bit-identical.
+
+A discarded mechanism is not a dead one; it is one whose activation condition has
+not been found. The condition here came from two earlier negative results: which
+instances the metric weighs, and which quantity the phase exists to produce. Keep
+discards in a form precise enough to recombine, meaning the measurement per
+instance and the failure mode, not just the verdict.
+
+## Re-measure a discard against the current head, not against its own notes
+
+A row that had been measured as worth eight points of bound on one instance was
+reinstated later with an activation condition drawn from those numbers. On the
+current head it made the same instance nine points worse. The change accepted in
+between does not touch that instance at all, 107 before and 107 after, and yet
+the row on top of it behaves oppositely: three mechanisms interact where no pair
+of them does.
+
+Numbers recorded when a mechanism was first tried describe a tree that no longer
+exists. Re-run the probe against the current head before deciding anything from
+them.
+
+## Isolate a change from the search before crediting it with an improvement
+
+Recombining blocks from every discarded warm-start trial produced genuinely
+better incumbents, including a partition that nothing else in the session reached
+and that 60 independent heuristic runs did not approach. It also cost a proof.
+
+Adding those columns to the master changes the duals, and through them every
+pricing round and every bound. Implemented a second way, where the pool is
+offered only to the step that assembles a partition and cannot touch a single
+bound, every bound was reproduced exactly and not one better incumbent appeared.
+The gains had been products of the perturbation, not of recombination.
+
+A change that improves one quantity while also disturbing the search cannot be
+credited with the improvement until it has been tried in a form that disturbs
+nothing. Had the first form been tuned and kept, the win would have been real and
+the explanation entirely wrong.
+
+## A hand-written exact solver for the subproblem loses to the generic one
+
+The pricing subproblem here is a knapsack-constrained densest subgraph, solved
+hundreds of times per run, and the obvious last lever was to write a specialised
+branch and bound for it. The bound used was valid and easy to derive: for an
+extension T of the chosen set S from the free set R,
+
+    val(S+T) - val(S) = sum_{v in T} [a_v + w(v,S)] + e(T)
+
+and e(T) is at most half the weight of edges from T into R, so c_v = a_v +
+w(v,S) + w(v,R)/2, summed greedily under the weight cap, bounds the increment.
+
+The implementation agreed exactly with the solver on all 22 calls it finished and
+never returned a bound below a proved maximum. It also needed three to five
+seconds per call where the solver finished inside its slice, and on harder calls
+exhausted its limit and returned a bound an order of magnitude above the truth.
+The bound is too weak because it lets every free node keep half of its edges at
+once; strengthening it to competitiveness means solving a linear program at each
+node, which is what the generic solver already does with decades of presolve and
+separation behind it.
+
+Worth 120 lines to establish rather than assume, and the conclusion is sharper
+than another trade: on a problem of this shape the generic solver is not the
+bottleneck, the formulation is.
+
+## Standing after one hundred and seventy experiments
+
+Geometric mean gap 34.49 at the baseline and 17.43 now, 7 of 42 proven inside the
+300-second budget and 8 of 42 at 1800 seconds. Two facts about the instances were
+established by experiments that were themselves discarded: partitions better than
+the reported incumbent exist on two of the near-proven instances, so two of the
+reported gaps are pessimistic. A discarded experiment can still establish
+something about the inputs that outlives the change.
