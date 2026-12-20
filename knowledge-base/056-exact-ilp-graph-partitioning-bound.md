@@ -1865,3 +1865,142 @@ established by experiments that were themselves discarded: partitions better tha
 the reported incumbent exist on two of the near-proven instances, so two of the
 reported gaps are pessimistic. A discarded experiment can still establish
 something about the inputs that outlives the change.
+
+## Measure the metric's noise floor per instance, and do it at experiment 2
+
+An early repeatability check gave 0.139 percent on the aggregate metric, and that
+number was treated as a standing noise floor for 170 experiments. It was not one.
+
+Running the full forty-two instance tier three times with the identical binary
+gave 17.385, 17.215 and 17.409: a spread of **1.11 percent**. That is twenty
+times the margin the most recent accepted change had been judged on and six times
+the one before it. Per instance, five of six are bit-deterministic across three
+repetitions and one swings four points on its own.
+
+The aggregate was stable because 41 of 42 instances are stable. An aggregate noise
+floor says nothing about which instances are noisy, and the noisy one happened to
+be an instance whose two- and three-point moves had been quoted as evidence for
+mechanisms. Those inferences were about noise; the measurements were accurate and
+their use as evidence was not.
+
+Three practical consequences:
+
+- Measure repeatability **per instance**, three repetitions, before reading any
+  per-instance difference as evidence.
+- Apply the rule **retroactively to the accepted changes**, not only to new ones.
+  Re-measuring the session's most load-bearing patch at three repetitions per arm
+  cost two builds and ten minutes and confirmed it: 282 to 285 on one instance,
+  266 to 276 on another, every arm deterministic.
+- Under a fixed time limit a **rebuild is not a no-op**. Two binaries with
+  identical semantics, differing only by two environment lookups reading their own
+  defaults, returned different bounds. Code layout changes how much work fits in
+  300 seconds.
+
+## Pick a primary signal that moves when the goal is met
+
+The geometric mean gap is dominated by large instances whose gaps are large and
+barely move, so a change that converts a near miss into a proof shifts it by five
+hundredths of a percent, far inside the noise, while the thing anyone actually
+wants has happened. The count of proven instances was 7 in all three full tiers
+with no variation at all.
+
+An integer count of goals met is a better primary signal than a continuous
+average of distances, when the goal is binary. Choosing the average because it is
+smooth and differentiable-looking is a trap: it is smooth precisely because it is
+dominated by cases where nothing can happen.
+
+## Before proposing a new bound family, price the one you have
+
+A semidefinite relaxation was the last untried technique and had been described
+to the user for several experiments as the one remaining lever, on the assumption
+that the large instances sit near a hundred percent gap because their bound is
+worthless. Reading the existing logs took minutes and refuted it: one run in 42
+had a near-zero bound, and that run is proven because its optimum is zero.
+
+| instance | n | bound | incumbent | bound as % of incumbent |
+|---|---|---|---|---|
+| Caltech36, k=16 | 769 | 7584 | 10154 | 75 |
+| email, k=16 | 1133 | 1288 | 2108 | 61 |
+| add20, k=16 | 2395 | 813 | 2125 | 38 |
+
+The eigenvalue bound the semidefinite family strengthens reaches an eighth of the
+optimum on a 62-node graph. The existing bound reaches three quarters of the
+incumbent on a graph twelve times larger. A new family would have to beat that to
+contribute anything, and the arithmetic is not close.
+
+Measure what the current bound is worth, as a fraction of the incumbent, on
+precisely the instances the new family is meant to rescue. Do it before building,
+and before describing the family as a lever.
+
+## Subset-row cuts did not reach this master's fractionality
+
+The standard rank-1 strengthening for a set-partitioning master is the subset-row
+cut: for three rows S, at most one column may meet two of them, since each row is
+covered exactly once and two such columns would cover four. It was implemented
+properly, including the pricing side: a variable per cut, forced to one by three
+pair constraints exactly when the block meets two of the triple, with the cut's
+dual entering the reduced cost through it.
+
+On an instance whose master certifies at 250.76 against an integer optimum of 251
+or 252, thirty-one cuts raised the relaxation by **less than 0.24 of the 1.24
+needed**, and then the separation ran dry with no violated triple left. Only two
+of eight runs contained a violated triple at all.
+
+So the master's fractionality was not of the shape this family addresses. Worth
+implementing anyway: it was the one idea aimed at a ceiling that had been
+*measured* rather than guessed, and the alternative was to keep asserting the
+master could not be tightened without having tried the standard way of tightening
+it.
+
+**One soundness note.** The cut's proof needs each row covered exactly once. Under
+a covering master, two columns containing the same pair is a legal integer
+solution that the cut forbids, so adding it there can push a bound above the true
+optimum. Guard such cuts to the equality master. This was caught by re-reading the
+derivation, not by a failing test, and it is the second time in this project that
+the covering-versus-equality distinction turned out to be a correctness matter
+rather than a tuning one.
+
+## A hand-written exact solver for the subproblem lost to the generic one
+
+(See the earlier section for the bound used.) The implementation agreed exactly
+with the solver on all 22 calls it finished and never returned a bound below a
+proved maximum, and needed three to five seconds per call where the solver
+finished inside its slice. On a problem of this shape the generic solver is not
+the bottleneck; the formulation is.
+
+## Separate ceiling-limited from time-limited before spending anything else
+
+The single most useful diagnostic of the whole session, and it is cheap: run the
+bounding phase alone at three times the budget on each near-miss instance and
+compare its ceiling to the incumbent.
+
+- **Ceiling-limited**: the master certifies at 250.76, so 251 is the most column
+  generation can ever prove, while the optimum is 251 or 252. No pricing change
+  can reach it, and the one cut family that could was measured above and does not.
+- **Time-limited**: bounds still climbing at 900 seconds, reaching 189, 236 and
+  178 against incumbents of 193, 247 and 178. One of them proves outright at the
+  longer budget, which also establishes its true optimum and shows that two
+  previously reported incumbents were non-optimal.
+
+These two look identical in a results table and nothing you can do helps both.
+Knowing which is which tells you whether to work on the relaxation or on the
+clock, and the answer may be that neither is available.
+
+## Eight consecutive trades, including one that only supplies a hint
+
+The count of pricing-path changes that each moved one instance up and another
+down is now eight. The last one is the most informative: it changes no
+formulation, no dual, no search and no bound definition. It hands the next
+pricing call the previous call's block as a starting solution. A starting
+solution cannot make a bound worse in principle, and it cost the session's only
+new proof.
+
+Three independent mechanisms have now given the same starved instance between ten
+and fifteen points of bound, and the same three have cost the same other instance
+its proof. That is a property of the pair, not a run of coincidences: one is
+starved of pricing time and the other is not, and every transfer toward the first
+comes out of the second.
+
+**Under a fixed wall-clock budget there is no neutral change.** Not a hint, not a
+quarantined addition that provably cannot reach the bound logic, not a recompile.
+Anything that changes how the seconds are spent changes the result.
