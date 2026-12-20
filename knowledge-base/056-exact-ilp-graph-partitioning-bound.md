@@ -1358,3 +1358,129 @@ ascent far past any stopping rule, so the optimiser that would normally be the
 next step would buy nothing. What remains is a semidefinite bound, which is a
 large build with no available solver, and that is the honest statement of where
 the ceiling is.
+
+## Measure a relaxation by removing the bound you seeded into it
+
+Ten experiments in this stretch were spent on the strength of a relaxation, and
+the most useful of them cost four runs and a flag that already existed.
+
+A branch-and-cut pipeline that computes a bound in one phase and hands it to a
+solver in the next will usually pass it on as a constraint: the objective is at
+least this much. Gurobi's log then prints a root relaxation that is at least that
+value, and it is easy to read that number as what the relaxation is worth. It is
+not. On a 105-node instance at sixteen blocks the log said 251 and the final
+bound was also 251, which looked like a relaxation that was strong but
+unimprovable by branching. Removing the seeded row showed the pairwise
+relaxation's own value on that instance was 38.25, and on three others it was
+exactly zero.
+
+The consequence is larger than the diagnostic. Both label-based formulations in
+this project are now known to be vacuous or near-vacuous, the assignment one
+provably and the pairwise one measurably, and only the set-partitioning
+relaxation is tight. That single fact retrospectively explains four separate
+experiments that each came back inert and were each attributed to something
+else at the time: cut aggressiveness in two settings, bound-first search effort,
+the choice of LP algorithm, and a node count of one on the large runs. There is
+nothing for a cut to separate when the relaxation is worth zero and a constraint
+already holds the bound above it.
+
+If a pipeline seeds a bound, measure the relaxation with the seed removed before
+spending anything on cuts, search strategy, or solver parameters. It is one flag
+and it should come before the thirtieth experiment on that model, not after.
+
+## Half of a published technique can be worse than none of it
+
+Dual smoothing for column generation prices on a convex combination of the
+current duals and the best dual point so far, which damps the oscillation that
+makes early columns useless. Implemented that way and measured, it was better on
+three instances and clearly worse on three, with round counts of nineteen
+thousand against a control's hundred and twenty.
+
+The missing half was misprice detection, which is not a refinement of the scheme
+but the part that makes the rest safe. A column priced on a smoothed point can
+have non-negative reduced cost against the true duals, so the master does not
+progress, so the loop keeps adding columns that change nothing. Adding the test,
+three lines and one reduced-cost evaluation, removed every regression: four
+instances better, none worse, rounds back to normal.
+
+Two things generalise. When a technique is described as a pair of mechanisms,
+implement both before measuring, and treat a result from one alone as a
+measurement of an incomplete implementation rather than of the technique. And
+build the fallback into the mechanism: the smoothing weight decays to zero on
+repeated misprices, so the worst case degenerates to the previous behaviour by
+construction rather than by measurement, which bounds the downside before the
+experiment runs.
+
+## A phase can have two outputs, and improving one can spoil the other
+
+With misprice detection in place, the pricing floor rose on exactly the instances
+the phase-level probe had named, and the full benchmark got worse by 2.9 percent.
+On the instance that carries the most aggregate weight the floor rose from 277 to
+281 and the final bound from 282 to 283, while the incumbent fell from 285, which
+is that instance's true optimum, to 293.
+
+The column generation phase emits a dual floor and a set of columns that are
+assembled into a primal solution. Pricing on a point other than the current duals
+is what stabilises the first and what spoils the second, because columns tailored
+to a stale dual point assemble badly. Confining the smoothing to the exact pricer
+so that the greedy pricer kept the true duals was worse still, at 20.64 against
+20.43 and 19.86, so the two effects are not separable that way.
+
+The failure mode is not that the component's output was the wrong thing to
+measure. It is that the component had two outputs, one of which had a name and a
+number in the log and one of which did not, and only the named one was measured.
+Before probing a phase in isolation, enumerate what it hands downstream.
+
+## Relaxing equality to inequality to bound the dual space
+
+A set-partitioning master with equality covering rows has free duals, and in a
+long pricing run those duals wander far negative, which is precisely the
+instability that makes the Lagrangian bound converge too slowly to produce
+anything inside a time limit. On this project's benchmark, 23 of 42 runs ended
+that phase with a floor of exactly zero.
+
+Relaxing the covering rows to greater-or-equal makes every dual non-negative. The
+validity argument gets easier rather than harder: a partition is also a cover, so
+the covering optimum is at most the partitioning optimum, and any dual-feasible
+point still gives a lower bound by weak duality. The ceiling necessarily drops,
+since a relaxation cannot bound better than what it relaxes. What changes is
+whether the bound is reached at all inside the budget.
+
+It paid, and it was the first movement of the frontier in forty experiments: the
+aggregate gap improved 5.5 percent, one further instance of 1589 nodes was proved
+optimal, and the bound on a 1024-node instance went from 81 to 157 at sixteen
+blocks and from 44 to 80 at four. Eleven runs improved, eight got worse, and the
+split was almost entirely by size: every substantial regression at 115 nodes or
+fewer, every substantial gain at 198 or more, which is the predicted trade
+appearing as a clean threshold to dispatch on.
+
+Two notes for anyone trying this. The research literature recommends the
+covering reformulation for a different reason, that non-negative duals let a
+combinatorial pricer prune; that reason does not apply when pricing runs inside
+a MIP solver, and it paid here for the dual-stability reason instead, so a
+technique can be worth implementing for a mechanism other than the one it is
+usually sold with. And relaxing a constraint to improve a bound is worth checking
+twice: the gain cannot come from the relaxation being stronger, because it is
+not, so if a bound rises after a relaxation the explanation has to be about what
+is reachable in the time available, and a validity sweep across every instance is
+cheap insurance against the alternative explanation, which is a bug.
+
+## Reset to the series head, not to a hash you remember
+
+Two bookkeeping near-misses in ten experiments, both caught by a check rather
+than by reasoning, both the same shape.
+
+Reverting a discarded experiment, the reset went to a commit hash recalled from
+earlier in the session rather than one looked up at the time. The hash was real
+and it was one *kept* experiment too far back, so the revert silently removed an
+accepted improvement along with the discarded one. The patch-series check caught
+it immediately as eight lines of difference between the rebuilt series and the
+working tree. Separately, a knowledge-base clone that was one commit behind its
+remote would have overwritten the previous contribution had the section been
+appended without fetching first.
+
+A session that keeps an append-only patch series gets this check for free: rebuild
+the series from the patches and compare it to the tree after every revert, not
+only after every keep. It costs seconds and it catches the class of error that no
+test covers, because the code is correct in both cases and only the history is
+wrong.
