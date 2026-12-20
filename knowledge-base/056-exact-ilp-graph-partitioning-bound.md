@@ -1484,3 +1484,117 @@ the series from the patches and compare it to the tree after every revert, not
 only after every keep. It costs seconds and it catches the class of error that no
 test covers, because the code is correct in both cases and only the history is
 wrong.
+
+## Measure which phase's output the pipeline finally reports
+
+The single most valuable script of this session was fifteen lines and it should
+have been written fifty experiments earlier. For each benchmark run it reads
+which phase produced the number in the result line. On 42 runs the answer was:
+the eigenvalue bound on 14, the column generation floor on 12, the tree search on
+the rest, with only seven runs having both a binding floor and a gap left to
+close.
+
+Without that map I spent three experiments improving quantities that do not bind.
+The clearest was a count of runs ending the pricing phase with a floor of zero,
+which looked like an obvious defect at 23 of 42. Sixteen of those seventeen runs
+finished with a large positive bound anyway, from the eigenvalue phase. One
+mechanism built to fix it worked exactly as designed, producing a floor of 411 on
+an instance whose bound was already 978, and made the benchmark 12 percent worse,
+because producing that floor cost the phase its grip on the runs where the floor
+*is* the bound. A later experiment repaired a genuinely vacuous relaxation, from
+exactly zero to between 14 and 22, and the bound did not move, because the floor
+seeded into the same model was 157 where the repaired relaxation reached 14.
+
+The lesson is not that a component's output is the wrong thing to measure; it is
+that a pipeline of phases reports one number and the phases are not equally
+responsible for it. Before improving a phase, ask which runs it is the reporter
+for. The cheap form of the question, asked before implementing rather than after
+measuring: if this works perfectly, which number in the result line changes?
+
+Two corollaries from the same map. A phase that looks redundant may be covering
+the other's blind spot: I was close to deleting the eigenvalue phase for
+simplicity, and it fires on 22 runs and wins on 14, which are exactly the runs
+where the pricing floor is zero. And a dispatch rule is worth re-probing whenever
+the pipeline changes around it, which is where this stretch's one accepted change
+came from: the covering master helps above 150 nodes and hurts below, and
+dispatching on that beat either uniform setting by 6.8 and 12.0 percent.
+
+## A bound can be sound, verified, and economically backwards
+
+Pricing here maximises a linear term plus the internal edges of a block under a
+knapsack. Relax the knapsack and the remainder is a quadratic pseudo-Boolean
+maximisation whose pairwise terms are edge weights and therefore non-negative,
+which makes it supermodular and solvable exactly as a maximum-weight closure by a
+single minimum cut. Every multiplier then yields a valid upper bound on the
+pricing optimum with no branch and bound at all, and since both it and the
+solver's own bound are valid, their minimum is valid too, so the change could
+only tighten.
+
+It was verified 593 times against the pricing problem's proven optimum with zero
+violations, and it was looser than the solver's own bound in all 597 rounds
+measured, including on the instances where the solver's bound comes from a time
+limit rather than a proof. Substituting it would have been strictly worse: on one
+instance the looser reduced cost would have cost four times 17.8 of a floor that
+is only 80.
+
+The mathematics was right and the economics inverted. Dropping the knapsack is
+what makes the inner problem exactly solvable and it is also the only thing
+bounding that problem, so the exactness costs more than it buys. The tell was
+present in the first validation run and I read it as evidence of correctness,
+which it was, rather than as evidence about strength, which it also was: a
+relaxation that returns roughly double the proven optimum on an easy instance is
+not going to be tight on a hard one.
+
+What is worth keeping is the check rather than the bound. Validating a new bound
+against a solver's proven optimum, on instances small enough that the solver
+proves one, is a cheap and complete test for the class of error that silently
+reports wrong answers, and it is exactly the test that earlier branch-and-price
+work lacked when it produced three such errors in half an hour.
+
+## In a tree with a vacuous relaxation, the incumbent is the pruning rule
+
+The search receives an incumbent that a dedicated phase spent a tenth of the
+budget finding and that twelve repeated strong runs of the underlying heuristic
+cannot match, so switching the solver's own primal heuristics off looked like free
+time for the bound. It made the bound worse on three of seven instances and
+better on none.
+
+Primal heuristics have two products, and in a tree whose relaxation contributes
+nothing the second one is the important one: a better incumbent closes nodes, and
+closing nodes is the only thing raising the bound. Effort spent on the primal side
+returns on the dual side. This was the fifth parameter of that search to come back
+inert or harmful, after cut aggressiveness in two forms, the zero-half family,
+search focus, and the depth of lazy separation, and the five together say one
+thing: the bound is a seeded floor plus what pruning adds, so knobs acting on the
+relaxation act on nothing and the pruning is already fed by the best incumbent
+available.
+
+## Quantify the distance to the goal, not just the distance travelled
+
+The most useful number produced in this stretch was not an improvement. Running
+the column generation phase alone at six times its usual share showed that it
+proves two of the near-miss instances outright, including one where it also finds
+the optimal partition the shorter run misses, improving that instance's incumbent
+from 180 to 178. At the real budget neither proves under any allocation tried,
+and giving the phase more of that budget was measured and lost, because the search
+buys the same units more cheaply.
+
+So the frontier is set by budget and the distance is a factor of about two, not
+of ten. That is worth more to the person who asked the question than another
+percent on the aggregate, and it is only available if a probe is occasionally run
+to find out where the wall is rather than to move it.
+
+## Never chain an edit to a long benchmark in one backgrounded command
+
+An edit script asserted on a stale anchor and wrote nothing. The build then
+succeeded on the unchanged file, the correctness gate passed, the commit found
+nothing to commit, and the benchmark never ran, and because all five steps were
+chained into one backgrounded command, the confirmation line the script printed
+was buried under twenty minutes of output and never read.
+
+This failure is worth naming because its signature is indistinguishable from a
+correct no-op change: a metric identical to the previous run. The cost of missing
+it is a false discard, not a visible error. Printing what an edit changed is
+necessary and not sufficient; the print has to be read before anything downstream
+is trusted. Put the edit, its build and its gate in one command whose output is
+read, and the commit and the benchmark in the next.
