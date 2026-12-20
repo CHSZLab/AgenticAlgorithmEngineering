@@ -2004,3 +2004,44 @@ comes out of the second.
 **Under a fixed wall-clock budget there is no neutral change.** Not a hint, not a
 quarantined addition that provably cannot reach the bound logic, not a recompile.
 Anything that changes how the seconds are spent changes the result.
+
+## Correction: repetitions launched together are one sample, not several
+
+An earlier section of this entry reported that five of six instances were
+bit-deterministic across three repetitions. That claim was an artefact of how the
+repetitions were run, and it is withdrawn.
+
+All three repetitions were launched in the same batch, so they executed
+simultaneously under identical machine conditions. They agreed with each other
+because they were effectively one sample measured three times, and the agreement
+was then read as evidence that the instance was deterministic. Running two
+identical control arms as separate batches produced 174 three times in one and
+171 three times in the other, on the same configuration: deterministic within
+each batch and three points apart between them.
+
+The honest per-instance figures, from four samples of a single configuration at
+the load the benchmark itself uses:
+
+| instance | samples | spread |
+|---|---|---|
+| mid-size, k=8 | 171, 174, 174, 174 | 3 points |
+| mid-size, k=8 | 168, 164, 168, 168 | 4 points |
+| mid-size, k=8 | 228, 231, 230, 231 | 3 points |
+| mid-size, k=16 | 285 four times | stable |
+| larger, k=16 | 921 four times | stable |
+
+Two consequences worth carrying to any session of this shape:
+
+- **A probe resolves large effects only.** A proof gained or lost, a genuinely
+  stable instance moving, or a change of roughly ten points or more. Anything
+  finer needs the full benchmark at five repetitions per arm, which here resolves
+  about 0.7 percent. I had been using probes as though they resolved single
+  points, about four times finer than they do.
+- **Repetitions must be independent runs, not concurrent copies.** Concurrency
+  removes exactly the variation you are trying to measure, and the result looks
+  cleaner the more wrong it is.
+
+What survives this correction is anything resting on a binary outcome or a stable
+instance. Seven discards in this session turned on one instance losing its proof,
+and a proof is immune to a three-point wobble. That those verdicts stand is luck
+in how the experiments happened to be decided, not care in how they were measured.
