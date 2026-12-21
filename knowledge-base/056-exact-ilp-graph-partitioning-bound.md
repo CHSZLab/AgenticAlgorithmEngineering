@@ -2093,3 +2093,46 @@ the optimum is large, whatever the formulation. Before tuning a solver's phases,
 test whether the quantity you are bounding is itself the binding constraint: a
 retrospective story that fits the instances in front of you is worth nothing
 until it predicts one you have not run.
+
+## Correction: no instance here was shown to fail the tightness condition
+
+The two-condition model above cites one instance as the measured example of a
+relaxation that cannot reach its optimum: a value of 250.76 against an optimum
+of 251, "unprovable at any budget". Both halves of that are wrong, and the first
+was a reporting error of mine rather than a measurement.
+
+The 250.76 is the raw LP value. The code already rounds a valid fractional bound
+up, because every cut value is an integer, so the bound it actually delivers is
+251. I had been quoting an intermediate quantity as if it were the result, for
+about a hundred experiments.
+
+With the delivered bound at 251 and the incumbent at 253, the binding side was
+then unknown. A run at six times the budget settled nothing: the bound stayed at
+251 and the incumbent did not move at all, while an earlier experiment had once
+reached 252. So what is measured on that instance is that **both** sides are
+stuck, not which one binds, and whether its relaxation is genuinely short
+depends on an optimum that is still unresolved between 251 and 252.
+
+Consequently **no instance in this benchmark has been demonstrated to fail the
+tightness condition.** The condition remains sound as stated, since a relaxation
+certifying below the optimum cannot prove it, but it is now a principle without
+a worked example here rather than a measured finding.
+
+What the same work did establish is the opposite side of the ledger, and it is
+the more useful half:
+
+- **The primal side was underweighted throughout.** Three results point there: a
+  change that lost a proof did so while its bound reached the optimum exactly;
+  extra budget bought two edges of incumbent and closed a proof; and a second
+  instance's known optimum sits two edges below what the pipeline reports at the
+  standard budget. At one k value, closing that two-edge gap is the entire proof.
+- **The shortfall is not uniform, and extrapolating it failed.** Predicting from
+  two instances that a third would also be two edges short was recorded in
+  advance and refuted: that incumbent did not improve at all under six times the
+  budget. Writing the prediction down first is the only reason the failure is
+  legible.
+
+**Transferable point.** When a pipeline reports a bound and an incumbent, check
+which one the code actually delivers before theorising about which is binding.
+An intermediate value printed in a log is not the result, and a model built on
+one will survive a long time because it explains everything it was built from.
