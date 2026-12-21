@@ -273,7 +273,7 @@ def write_accepted(s, exps, base, gen):
 
 # Common non-ASCII characters in source code and comments, mapped to ASCII stand-ins so that
 # pdflatex can set them in the diff listings. Anything else still becomes "?".
-ASCII_MAP = {"\u2014": "--", "\u2013": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+ASCII_MAP = {"\u2014": "--", "\u2013": "-", "\u2212": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
              "\u2026": "...", "\u2192": "->", "\u2190": "<-", "\u00b5": "u", "\u03bc": "u", "\u00d7": "x",
              "\u2264": "<=", "\u2265": ">=", "\u2260": "!=", "\u00a0": " "}
 
