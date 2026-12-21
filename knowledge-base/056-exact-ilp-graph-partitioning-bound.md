@@ -2045,3 +2045,51 @@ What survives this correction is anything resting on a binary outcome or a stabl
 instance. Seven discards in this session turned on one instance losing its proof,
 and a proof is immune to a three-point wobble. That those verdicts stand is luck
 in how the experiments happened to be decided, not care in how they were measured.
+
+## What actually limits a proof: the value, not the instance
+
+Thirty experiments went into moving budget between the phases of the pipeline,
+for gains of tenths of a percent each, while the number of instances proven did
+not move at all. The reason was that every one of those experiments was aimed at
+the wrong variable, and finding the right one cost about an hour.
+
+Three accounts were written. The first two were wrong, and both were
+extrapolations from whichever instances happened to be in view:
+
+- **"The obstacle is instance size."** Refuted by constructing a family with a
+  hand-provable optimum. On a path, k contiguous balanced blocks cut exactly k-1
+  edges, and contracting the blocks of any partition of a connected graph leaves
+  a connected quotient on k nodes needing at least k-1 edges, so the optimum is
+  exactly k-1 at every n. Paths prove at n = 20000, and a random attachment tree
+  proves nontrivially at n = 1000 with an optimum of 5, above the generic bound.
+- **"The obstacle is density."** Refuted by one discriminating pair, built in
+  eleven minutes: a ring of cliques at average degree 9.2 proves, a grid at
+  average degree 3.9 does not. The denser instance is the one that proves. In
+  the tree experiment density and the optimum had moved together, because every
+  provable instance there was a tree, which is both sparse and small-cut, and
+  the wrong member of that pair was named and reported as a finding.
+- **"The obstacle is the magnitude of the optimum."** This one was tested
+  forward before being believed. Ordering the unproven runs by optimum and
+  giving the three smallest six times the budget predicted which would prove;
+  the smallest did, the two larger did not, in the predicted order.
+
+The refined model has two necessary conditions, and real instances fail each one
+separately:
+
+1. **The relaxation must certify at or above the optimum.** One instance
+   certifies 250.76 against an optimum of 251 and cannot be proven at any
+   budget; thirty-one valid subset-row cuts closed under a fifth of that
+   shortfall and then ran dry.
+2. **The climb from relaxation to optimum must be affordable**, costing roughly
+   in proportion to the value certified. The six smallest optima in the
+   benchmark are exactly the six that prove. The escape is small blocks: one
+   instance proves a cut of 285, far above every unproven one, because its
+   balance cap of eight nodes makes the pricing subproblem nearly enumerable.
+
+**Transferable consequence.** A certificate costs in proportion to the value
+being certified, not the size of the input. Very large instances are provable
+where the optimum is tiny or the blocks are small, and are out of reach where
+the optimum is large, whatever the formulation. Before tuning a solver's phases,
+test whether the quantity you are bounding is itself the binding constraint: a
+retrospective story that fits the instances in front of you is worth nothing
+until it predicts one you have not run.
