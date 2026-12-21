@@ -184,6 +184,17 @@ keys), which made screening cheap and the keep decision purely about time.
   harness: run all constructions first, then 5 query rounds round-robin over the instances, so
   that the processes of an instance are minutes apart, and take the minimum. Re-measured
   unchanged under the new harness, the same change was kept (build -2.6%, queries -0.5%).
+- **A harness that gives the baseline what only the candidate asks for.** The separate query
+  binary of the harness used from experiment 6 on loaded every function into huge pages, also the
+  baseline, which does not ask for them. Against the baseline, this understates the gain of a
+  change that adds huge pages (an earlier session had put the seeds into huge pages). On the same
+  machine, the final code needs 0.98 of the loop time and 0.97 of the time of dependent queries of
+  the baseline under this harness, but 0.94 and 0.87 under a harness where each version gets only
+  the huge pages it asks for; on 10^9 keys the dependent query of the baseline drops from 55.1 to
+  38.8 ns when the harness adds huge pages. No keep/discard decision depended on it (helping the
+  baseline only makes the checks against it stricter; the one experiment with query violations
+  against the baseline, 030, also failed against the best version). Give each version only the
+  system features it requests itself.
 
 ## Experiment Data
 
@@ -222,11 +233,28 @@ keys), which made screening cheap and the keep decision purely about time.
 | 035 | the same prefetch in the 512-subpart scatter | -0.4% (needs >1%) | discard |
 
 Baseline to best after 10 experiments: build_t1 x0.811 (geomean of 7 instances), 64-thread build
-x0.90. After 20 experiments: build_t1 x0.659, 64-thread build x0.659; queries and bits/key
-unchanged, peak memory +2% (single thread). After 29 experiments: build_t1 x0.616, 64-thread
+x0.90. After 20 experiments: build_t1 x0.659, 64-thread build x0.659; bits/key unchanged, queries
+unchanged against a baseline that the harness also put into huge pages (see Measurement Pitfalls),
+peak memory +2% (single thread). After 29 experiments: build_t1 x0.616, 64-thread
 build x0.624, peak memory +0.5% (single thread), +4.5% (64 threads). After 35 experiments
 (measured with the spread-out query harness): build_t1 x0.582 (87.6 to 51.0 ns/key), 64-thread
-build x0.607, bits/key and queries unchanged, peak memory +0.5% (single thread), +4.9% (64 threads).
+build x0.607, bits/key unchanged, queries -1 to -3% against a baseline in huge pages (an
+understated gain, see Measurement Pitfalls), peak memory +0.5% (single thread), +4.9% (64 threads).
+
+Final evaluation after all three sessions, with a harness that gives each version only the huge
+pages it asks for, medians of 5 alternating runs:
+- Same machine (AMD EPYC 7702P): build_t1 x0.579 (87.9 to 50.9 ns/key), query loop x0.939,
+  dependent queries x0.870.
+- Second machine (Intel Xeon Silver 4216, Cascade Lake, 16 cores): build_t1 x0.727 (101.5 to
+  73.8 ns/key), 16-thread build x0.740, queries x0.90 to x0.95, bits/key unchanged, peak memory
+  +0.8%. On 6 held-out key sets generated after the sessions: build_t1 x0.730, 16-thread build
+  x0.682, queries x0.89 to x0.95. The construction speedup depends on the machine (1.73 against
+  1.38); validate on a second machine before quoting a factor. Slower: some query metrics on the
+  smallest u64 key sets (10^6, 3*10^6, 10^7) by up to 3%.
+- Against other MPHFs on the second machine (10^9 u64 keys, benchmark of the PHastR paper): the
+  final code builds in 70.8 ns/key with one thread and 11.0 with eight, PHast+ in 96.6 and 19.8,
+  PtrHash (compact) in 261.1 and 46.3, PHast in 879.2 and 126.7; it has the lowest query time
+  (19.0 ns).
 
 ## Environment
 
