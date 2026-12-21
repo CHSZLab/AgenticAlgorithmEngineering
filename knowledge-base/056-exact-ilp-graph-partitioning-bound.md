@@ -2179,3 +2179,57 @@ about the run: it says the relaxation's true value, and therefore whether any
 amount of further effort on that relaxation can close the instance. Without it,
 a bound that has stopped improving looks the same as one that is merely slow,
 and those two situations call for opposite responses.
+
+## Correction: the integrality gap was stated in the wrong direction
+
+The section above reports a certified relaxation of 238.774 against an optimum
+of at most 247 and concludes an integrality gap of at least 8. That is backwards,
+and it was the headline claim of the section.
+
+A certified relaxation value of L with an optimum known only to be at most U
+bounds the gap from **above**, by U - L. It establishes no lower bound on the
+gap at all. The gap is only as large as U - L if U happens to be optimal, and on
+this project the pipeline's own incumbents were later found two edges above
+optimal on two separate runs, so U was not a safe stand-in for the optimum.
+
+The same error inflated a second figure. A gap of 24 was reported on another
+instance from an incumbent of 300 found inside the standard budget. An
+independent search later produced a verified partition of 291 on that instance,
+so the gap is at most 15, and the "eight per cent of the optimum" framing built
+on it was inflated by half. The runs that would have caught this were already
+running when the claim was published.
+
+**How to avoid it.** Write the inequality out with both bounds named before
+drawing any conclusion from a gap: `L <= OPT <= U` gives `OPT - L <= U - L`, and
+nothing more. An integrality gap claimed as a lower bound needs a *proven*
+optimum, not an incumbent.
+
+## Correction: a certified relaxation is not beyond help
+
+The section above argues that a phase which has certified cannot be helped by
+more effort, because the certificate fixes the relaxation's true value, and
+concludes that such instances need a different formulation or a search.
+
+Certification is relative to the **column set**, not to the formulation. It says
+no improving column exists for the rows currently present. Adding rows changes
+what the columns are priced against and moves the certified value.
+
+Measured on the instance whose ceiling was described as fixed at 276.000: a
+family of capacity cuts lifts the converged relaxation to 287.604, an increase of
+11.6 units, and with them the instance was proven at 291. The cut family is
+
+    for any node set S:   sum over blocks B with B meeting S of x_B  >=  ceil(|S| / U)
+
+where U is the block-size cap. It is a rank-1 Chvatal-Gomory cut on the node
+rows of S, it stays valid for a covering master (unlike subset-row cuts), and in
+a MIP pricer it costs one binary per cut with an indicator linking it to the
+cut's node set. The sets that paid were near-cliques of size U+1 and 2U+1, which
+is exactly where the fractional master rotates "clique minus one node" blocks at
+weight 1/U.
+
+**Transferable point, and the reason this correction matters more than the
+arithmetic one.** "The bound has converged" and "the bound cannot be improved"
+are different statements, and conflating them closes off the row side of the
+formulation while leaving only the column side visible. The direction ruled out
+by that conflation was the one that worked, and the instances it ruled out were
+the two closest to a proof.
