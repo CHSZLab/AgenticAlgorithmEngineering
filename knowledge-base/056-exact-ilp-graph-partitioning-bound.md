@@ -1920,7 +1920,7 @@ had a near-zero bound, and that run is proven because its optimum is zero.
 | instance | n | bound | incumbent | bound as % of incumbent |
 |---|---|---|---|---|
 | social graph, k=16 | 769 | 7584 | 10154 | 75 |
-| email, k=16 | 1133 | 1288 | 2108 | 61 |
+| mail network, k=16 | 1133 | 1288 | 2108 | 61 |
 | add20, k=16 | 2395 | 813 | 2125 | 38 |
 
 The eigenvalue bound the semidefinite family strengthens reaches an eighth of the
