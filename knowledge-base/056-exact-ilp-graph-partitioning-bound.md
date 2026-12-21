@@ -2136,3 +2136,46 @@ the more useful half:
 which one the code actually delivers before theorising about which is binding.
 An intermediate value printed in a log is not the result, and a model built on
 one will survive a long time because it explains everything it was built from.
+
+## Correction: the decomposition relaxation is not tight, and here is the proof
+
+Two earlier sections of this entry are wrong in opposite directions and both are
+corrected here. The entry says the Dantzig-Wolfe relaxation is tight, and a later
+correction says no instance was shown to fail the tightness condition. Neither
+holds.
+
+On a 112-node instance at k=8 the master **certifies**: no column of negative
+reduced cost exists, so the reported value is the true optimum of the relaxation
+over all columns rather than a partial convergence. That value is 238.774, giving
+a delivered bound of 239 after rounding, while the integer optimum is at most
+247. The integrality gap of the decomposition is therefore at least 8 on that
+instance. A second instance certifies 250.76 against an optimum of 251 or 252.
+
+So the condition is real and has a worked example after all, and the earlier
+claim of tightness was an over-generalisation: the relaxation is tight on the
+small instances where it was first measured, between 62 and 200 nodes, and not
+tight on the instances that remain unproven. "Tight where measured" became
+"tight" without anything being rechecked, which is the same failure as two other
+corrections in this entry.
+
+This changes what the remaining work is. Converging the master faster is not the
+goal, because on these instances the master converges and then stops short:
+
+| instance | relaxation | delivered bound | optimum | status |
+|---|---|---|---|---|
+| mid-size, k=8 | 238.774 certified | 239 | at most 247 | ceiling-limited by 8 or more |
+| mid-size, k=16 | 250.76 certified | 251 | 251 or 252 | ceiling-limited by 0 to 1 |
+
+Both are the nearest unproven runs in the benchmark, and neither is limited by
+budget: two hours moved neither side of the second instance by a single unit,
+while the first climbed to its certified ceiling and stopped. A phase that has
+certified cannot be helped by giving it more time, and the only mechanism that
+could lift such a bound, the branch and bound that consumes the floor, spent
+4700 seconds without leaving it.
+
+**Transferable point.** When a column generation scheme certifies, record the
+certified value, because it is a hard fact about the formulation rather than
+about the run: it says the relaxation's true value, and therefore whether any
+amount of further effort on that relaxation can close the instance. Without it,
+a bound that has stopped improving looks the same as one that is merely slow,
+and those two situations call for opposite responses.
