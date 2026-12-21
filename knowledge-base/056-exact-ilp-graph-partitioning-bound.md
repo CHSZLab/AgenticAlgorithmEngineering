@@ -2233,3 +2233,66 @@ are different statements, and conflating them closes off the row side of the
 formulation while leaving only the column side visible. The direction ruled out
 by that conflation was the one that worked, and the instances it ruled out were
 the two closest to a proof.
+
+## The closing step: let the threshold shrink its own pool
+
+This is the first construct in the session that proved an instance the pipeline
+could not otherwise touch, and it works by using the primal and dual sides
+against each other rather than improving either in isolation.
+
+Once column generation certifies, the master value `z_LP` is the relaxation's
+true value over all columns. So any solution beating the incumbent `UB` can only
+use columns whose reduced cost is at most `UB - 1 - z_LP`. Enumerate exactly
+those columns and solve the restricted integer program over them, constrained to
+objective at most `UB - 1`:
+
+- **infeasible** proves `UB` optimal;
+- **feasible** returns a better incumbent.
+
+**The iteration is the whole trick.** The pool size is violently sensitive to the
+threshold. On the instance that proved: 26154 columns at a threshold of 1.24, and
+753 at 0.24. The first pool is far too large to enumerate exhaustively, so it
+proves nothing, but it still *contains* a solution one unit better. That better
+incumbent tightens the threshold, which collapses the pool by a factor of 35,
+which then enumerates completely and comes back infeasible. Neither pass could
+have finished alone.
+
+So a pass that fails to prove anything is not a wasted pass, provided its output
+is fed back. A single-shot version of this construct would have improved the
+incumbent by one and stopped.
+
+**Soundness, which is where this construct is dangerous.** Infeasibility proves
+optimality only if the enumeration was *complete*. Gate the proof claim on the
+enumeration reporting optimal status AND returning strictly fewer solutions than
+its cap: a pool that filled up may have omitted the very column a better solution
+needs, and reading such a pool as a proof is how a bound ends up above the
+optimum. The asymmetry is worth exploiting rather than fearing:
+
+| pool | primal direction | proof direction |
+|---|---|---|
+| complete | valid | valid |
+| incomplete | **valid** | invalid, claim nothing |
+
+An early version skipped the integer program entirely whenever the pool was
+incomplete, discarding tens of thousands of usable columns, because the
+completeness requirement was applied to both directions instead of one.
+
+**Cost, and the general lesson about where a construct's cost lands.** The step
+fires on 3 runs of 42 and its budget is charged to all 42. Given its own time
+limit per solve, across iterations, it could consume more than the entire run's
+budget: it proved an instance at a long budget and cost 3.3 per cent at the
+default one. Bounding it to a fraction of the phase cut the aggregate cost to 1
+per cent but lost a proof outright, because a fixed fraction taken from a run
+that was about to prove something is enough to stop it, and that run got nothing
+back because the step never fired there.
+
+What fixed it was changing the *gate*, not the budget: the original gate admitted
+any instance whose gap was within 4 units, but the quantity that matters is the
+pool the gap implies, and a gap of 4 implies a pool orders of magnitude larger
+than a gap of 0.24. Selecting on the gap in units admitted instances that were
+never going to enumerate anything.
+
+**Transferable.** When a construct helps a small minority of inputs and is paid
+for by all of them, tune what lets it run before tuning how long it may run. A
+budget cut scales the damage down uniformly, including on the inputs it was
+helping; a better gate removes the cost from the inputs it cannot help at all.
