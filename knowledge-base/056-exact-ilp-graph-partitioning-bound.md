@@ -2661,3 +2661,73 @@ a soundness defect in a newly added search path. A gate is a regression test ove
 the paths its instances exercise and carries no information about a path they never
 reach: a new search procedure needs an adversarial check aimed at its own code,
 written before its numbers are believed.
+
+### Measure the benchmark's noise before trusting any verdict under it
+
+This session ran 247 experiments before measuring how much its own benchmark varies
+when nothing changes. Running the identical binary twice, with no edit between the
+runs, moved the aggregate metric by **0.95 per cent**; three runs of the same code
+spread over the session covered **3.1 per cent**, and the value that had been carried
+as the standing result sat at the top of that range.
+
+Branch and bound under a time limit is chaotic, so this should have been expected: a
+different node order finds a different incumbent at the cut-off, and parallel runs
+share a machine whose load varies. The consequence is blunt. Any verdict decided on a
+margin below the floor was not decided by evidence, and in a long session a
+substantial number of them are.
+
+Two mitigations are worth more than extra replicates:
+
+- **Prefer a discrete statistic.** Here the count of instances proved optimal was
+  stable at eight across every replicate while the aggregate gap moved by one per
+  cent. A statistic that only changes when something categorical changes is immune to
+  the chaos that moves an average.
+- **Check which instances moved, not just the average.** See the next section.
+
+The headline survived: a roughly fifty per cent improvement is far outside a one per
+cent floor. It is the fine grain that does not.
+
+### An aggregate improvement from instances the change cannot reach
+
+One experiment dispatched a parameter on instance size and came back with the metric
+improved by half a per cent, every proof retained, and a clean correctness gate. By
+the protocol's keep rule it was an accept. Per instance it was a regression.
+
+Of the nine runs whose result moved, **five were instances the change does not touch**,
+one of them swinging fourteen points of gap on its own with no code path reaching it.
+Of the four runs it does touch, three got worse. And the instance whose measurement
+motivated the whole hypothesis did not move at all.
+
+The check that caught it costs one query: list the instances whose result changed, and
+ask which of them the change could even affect. If the movers are mostly outside the
+code path, the aggregate is reporting the machine, not the change. If the instance that
+motivated the hypothesis is not among the movers, the hypothesis was not tested.
+
+This is worth building into the loop rather than remembering, because the failure mode
+is invisible from the summary line and looks exactly like success.
+
+### When a certified relaxation still will not yield a proof, look at the degenerate face
+
+A set-partitioning relaxation that has been certified optimal can still leave a proof
+out of reach, and the reason is sharper than "the gap is not closed".
+
+By duality, an integer solution of cost c satisfies `c = z_LP + sum of reduced costs of
+the columns it uses`, and every reduced cost is non-negative at optimality. So a solution
+of cost `z_LP` exactly must be built **entirely from columns of reduced cost zero**.
+Proving that the incumbent one unit above `z_LP` is optimal therefore means enumerating
+the whole reduced-cost-zero set and showing no feasible solution lives inside it.
+
+On one instance here that set passed 45230 columns at four times the budget without
+completing, with the incumbent already equal to the true optimum on every seed tried.
+The barrier was not the bound, not the incumbent and not the time limit: it was the size
+of the degenerate face at the relaxation optimum.
+
+That diagnosis also says where to push, because the face's size is not a property of the
+problem. Simplex returns a **vertex** of the dual optimal face, which makes as many
+columns tight as it can. The Lagrangian bound is the dual objective and is therefore
+**constant across that whole face**, so a dual from the relative interior keeps the bound
+and the enumeration window unchanged while minimising the set of tight columns. Barrier
+without crossover is the standard way to get one. Note that a general "use barrier"
+experiment is a different and usually losing change, because barrier is slower per
+iteration; the narrow version solves only the final master whose duals feed the
+enumeration, and leaves the pricing loop alone.
