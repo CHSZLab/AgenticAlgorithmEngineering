@@ -2296,3 +2296,124 @@ never going to enumerate anything.
 for by all of them, tune what lets it run before tuning how long it may run. A
 budget cut scales the damage down uniformly, including on the inputs it was
 helping; a better gate removes the cost from the inputs it cannot help at all.
+
+## A one-sided test for which instances the bound can never prove
+
+The restricted master's value bounds the true relaxation from above: it is the
+relaxation over the columns generated so far, and generating more can only lower
+it. Certification therefore delivers at best the ceiling of the true relaxation,
+which gives a rigorous test in exactly one direction.
+
+    ceil(restricted master) < incumbent  =>  the relaxation can NEVER reach the
+                                             incumbent, because the true value
+                                             lies below the printed one.
+
+    ceil(restricted master) >= incumbent =>  nothing follows. The master has
+                                             merely not converged below the
+                                             incumbent yet, and converging is
+                                             what drives it down.
+
+On a 42-run benchmark this split 8 proven, 5 provably beyond the bound's reach
+(shortfalls of 1, 4, 6, 23 and 32 edges), and 29 about which nothing can be
+concluded. The one instance with a shortfall of one edge is the only one the
+closing step has ever proven, and it proved it by exhaustive enumeration rather
+than by the bound reaching the incumbent.
+
+That makes the test predictive as well as diagnostic: the threshold the closing
+step faces is the shortfall, so an instance with a shortfall near one is in
+range and an instance with a shortfall of four is not. Enumeration measured the
+same boundary independently, and so did a probe of the primal direction. Three
+routes to one boundary is worth more than any of them alone.
+
+The first version of this test labelled the 29 as instances certification would
+prove. That is the same error this entry has already recorded twice, in a new
+place: an intermediate value read as a final one.
+
+## A number from a run that hit its limit is not a measurement
+
+Twice in one session a time-limited computation reported a quantity shaped by its
+truncation and it was read as final.
+
+- A pricing dual bound printed as `0` against a threshold of 990, read as
+  "comfortably below what is needed". It was the initialised value of a variable
+  the solver never wrote, because that path was never reached.
+- A pool of `136` blocks at a given threshold, which carried a structural claim:
+  that the cost lies in certifying a pool rather than filling it, since 136
+  blocks failed to certify where 753 succeeded. The figure was how many blocks
+  the enumeration had collected when its clock stopped. With a larger budget the
+  same threshold yields 26828 and still does not finish.
+
+Both numbers were real and both meant something else. In the second case a repair
+was designed on the misreading and would have been built had one run not been
+spent checking it.
+
+Instrument so the two cannot be confused: print a marker, or count the writes,
+so a measured zero is distinguishable from a field nobody wrote. And treat any
+count a budget could have truncated as a lower bound on that count.
+
+## Check the premise before measuring the effect
+
+Three hypotheses in one stretch were killed for the price of one script or four
+short runs, after earlier decisions of the same kind had each cost two hours of
+replications.
+
+- A degree-capacity row for the pricer, valid and cheap, was abandoned after a
+  script counted where it binds: on most nodes when blocks hold 7, on none when
+  they hold 29. It strengthens the subproblem exactly where that subproblem is
+  already easy.
+- Raising the number of blocks to keep blocks small, so that a large instance
+  would behave like a small one, was refuted by four 300-second runs: blocks of 8
+  on 1024 nodes leave a 49 per cent gap.
+- A valid lower bound taken from the largest component alone was abandoned after
+  counting components: 12 of 14 real-world instances are connected, and the one
+  it reduces is already proven.
+
+The common feature is that each rested on a factual claim about the instances
+rather than about the algorithm, and such a claim can be measured directly. The
+question to ask of any new idea is whether it depends on something about the data
+that could simply be counted.
+
+## What governs provability takes two variables, not one
+
+Successive single-variable accounts each explained part of a proven set and none
+explained all of it: the gap, the magnitude of the optimum, the size of the
+enumerated pool. Two variables together do explain it.
+
+| case | nodes | block cap | proven |
+|---|---|---|---|
+| few, small blocks | 105 | 7 | yes |
+| few, large blocks | 115 | 29 | no |
+| many, small blocks | 1024 | 8 | no |
+| trivially structured | 1589 | any | yes, structurally |
+
+Instances prove when blocks are small **and** few, or when the structure is
+trivial. Large blocks make the pricing subproblem a densest-k-subgraph search
+with no useful cardinality bound; many blocks make the master large and the
+selection hard. Raising the block count trades one obstacle for the other rather
+than escaping between them.
+
+This also explains three earlier failures retroactively. Every attempt in this
+session to bound the pricing subproblem by cardinality went slack as soon as
+blocks grew, because once blocks are large the quantity is governed by graph
+structure rather than by counting.
+
+## Every commit touching the target needs a patch, not every accepted experiment
+
+The published patch series is meant to rebuild the shipped file from the baseline
+commit. It was verified byte-identical and then broke, because a commit was made
+that was not an accepted experiment: a logging-only change, committed separately
+so the measurement it enabled would be traceable, and deliberately given no patch
+file since nothing had been accepted.
+
+Two patches later the series no longer applied: the following patch's context
+included the new lines. Export a patch for every commit that touches the target
+file, whatever its status, since instrumentation, reverts and no-op commits all
+shift the context later patches are cut against. Insert a late discovery with a
+letter suffix rather than renumbering, so existing patches keep their identity
+and lexicographic order still places it correctly.
+
+Two artifacts decayed the same way in one stretch: this series, and the file of
+reference optima, which was found missing two instances that had been proven some
+time before. Both are consulted only when something breaks, which is exactly when
+their decay is least likely to be noticed. Check them on purpose, not on
+suspicion.
