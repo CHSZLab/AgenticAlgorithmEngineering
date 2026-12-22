@@ -2549,7 +2549,7 @@ because the experiment that distinguishes a pool effect from a timing effect is
 usually one probe, and the wrong attribution sends the next three experiments
 after the wrong fix. It sent three after mine.
 
-## Five unrelated techniques, one boundary: block size
+## Five unrelated techniques, one boundary: blocks small and few
 
 Over this session five bounding and proving techniques with nothing in common
 were tried on balanced k-way partitioning, and every one of them degrades with
@@ -2573,8 +2573,14 @@ the same variable, the maximum block size:
   multiplier is driven to zero and the bound collapses to the unbalanced minimum
   cut.
 
-Five techniques that share no mechanism failing against one variable is evidence
-about the problem rather than about the methods. The practical reading is that
+Five techniques that share no mechanism failing against the same variables is
+evidence about the problem rather than about the methods. The boundary is two
+variables, not one, and the test that settles it is the semidefinite dual at a
+fixed small block size as the instance grows: on a thousand-node mesh in blocks
+of eight, the configuration chosen to favour it, it reaches 153 against 657 from
+a column generation bound on the same instance. Small blocks do not rescue a
+bound whose dual has a multiplier per node, so instance size enters
+independently. The practical reading is that
 effort spent making any single bound stronger is effort spent against a boundary
 that does not move, and that the honest statement of a k-way exact partitioner's
 reach is in terms of block size, not instance size: a large instance is tractable
