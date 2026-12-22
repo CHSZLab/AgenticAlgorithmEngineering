@@ -2516,3 +2516,35 @@ A cheap check carries the authority of a measurement, so a cheap check aimed at
 the wrong quantity is more dangerous than no check. Before trusting one, state
 which quantity decides the hypothesis and confirm the check measures that
 quantity. For a relaxation, that quantity is almost never an integral point.
+
+## Correction: that row's harm was the pool it builds, not the solve time it costs
+
+The section above attributes a degeneracy row's harm to its cost inside a
+time-limited solve, and says the fix is to compute the bound beside the solver
+instead of inside it. The first claim was asserted without a test that could have
+distinguished it, and the next experiment refuted it.
+
+In a column generation loop the exact pricer is asked for two different things: a
+column, when cheaper pricing comes up empty, and a certificate, when the loop
+wants to stop. If the harm were solve cost, dropping the row before the
+certification solves would spare the proof it destroyed. It was dropped, and the
+instance lost its proof by exactly the same margin as with the row left in, bound
+171 where 178 proves, while the mesh instances kept their gains. The harm is not
+paid in the certifying solve at all.
+
+What the row actually changes is which columns get generated. Confining it to the
+later phase recovered part of the proof, 176 of the 178 needed, and removing it
+everywhere recovered all of it, so the damage accumulates with every phase in
+which the row shapes pricing. The mesh gains arrive the same way: better columns,
+not a better final bound. Benefit and harm act through the same channel, so no
+rule about when the row is active can keep one without the other, and three
+variants, always active, later phase only, and dropped before certifying, all fail
+for that reason.
+
+The general lesson survives in a weaker and more useful form. A valid inequality
+added to a pricing problem does not merely tighten a bound; it changes the search
+that generates columns, and a decomposition's strength lives in its pool. Before
+attributing such a change's effect to solve time, test the attribution directly,
+because the experiment that distinguishes a pool effect from a timing effect is
+usually one probe, and the wrong attribution sends the next three experiments
+after the wrong fix. It sent three after mine.
