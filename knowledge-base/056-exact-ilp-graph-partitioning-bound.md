@@ -2548,3 +2548,50 @@ attributing such a change's effect to solve time, test the attribution directly,
 because the experiment that distinguishes a pool effect from a timing effect is
 usually one probe, and the wrong attribution sends the next three experiments
 after the wrong fix. It sent three after mine.
+
+## Five unrelated techniques, one boundary: block size
+
+Over this session five bounding and proving techniques with nothing in common
+were tried on balanced k-way partitioning, and every one of them degrades with
+the same variable, the maximum block size:
+
+- The assignment relaxation is vacuous at every block size: splitting each node
+  equally over all blocks satisfies every row at zero cut.
+- Column generation certifies, which is what turns its relaxation value into a
+  bound and is the gate for every proof, only when blocks are small. Ten of
+  forty-two runs certify; of the thirty-two that do not, exactly one is close.
+- Provability needs blocks small *and* few: holding blocks at eight and raising
+  the instance size produces no proof at any size, so small blocks alone do not
+  suffice.
+- A degeneracy inequality on the pricing problem, valid for any graph, is tight
+  at small block sizes and goes slack as blocks grow, which is also why three
+  earlier cardinality arguments failed on exactly the large instances.
+- A doubly-nonnegative semidefinite dual, valid at every evaluation, reaches 95
+  per cent of the optimum at blocks of four, 81 at sixteen, 15 to 46 at
+  twenty-seven, and exactly zero at 131 and 263. Its dual objective pays the
+  capacity multiplier at the block size, so once blocks are in the hundreds the
+  multiplier is driven to zero and the bound collapses to the unbalanced minimum
+  cut.
+
+Five techniques that share no mechanism failing against one variable is evidence
+about the problem rather than about the methods. The practical reading is that
+effort spent making any single bound stronger is effort spent against a boundary
+that does not move, and that the honest statement of a k-way exact partitioner's
+reach is in terms of block size, not instance size: a large instance is tractable
+when its blocks are small, and small blocks are not enough on their own.
+
+## A prototype that returns the same number at every budget is stuck, not converged
+
+A dual bound prototype returned 115.64 at six hundred iterations, 115.64 at three
+thousand and 115.64 at twelve thousand, to five significant figures. That reads
+as a converged method and a settled answer. It was a stalled iteration with a
+fixed step that no longer moved; replacing the step with a normalised diminishing
+one took the same instance from 115.64 to 129.65 and the trajectory was still
+rising.
+
+Two checks separate the cases and both are cheap. Print the trajectory rather
+than the final value, since a converged run approaches its limit visibly while a
+stuck one is flat. And validate against an instance whose optimum is known
+exactly: an earlier version of the same prototype returned a "bound" of 88.7 on
+an instance whose proven optimum is 37, which is impossible for a lower bound and
+was caught on the first run for that reason.
