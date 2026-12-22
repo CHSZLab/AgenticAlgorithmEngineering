@@ -2601,3 +2601,63 @@ stuck one is flat. And validate against an instance whose optimum is known
 exactly: an earlier version of the same prototype returned a "bound" of 88.7 on
 an instance whose proven optimum is 37, which is impossible for a lower bound and
 was caught on the first run for that reason.
+
+### Correction: "the loop trades on column diversity" was the quotable reading, not the supported one
+
+An earlier section of this entry explained a column generation loop's behaviour by
+saying it values pool diversity over column quality. That was inferred from four
+interventions which each reduced the number of distinct columns and each lost:
+dual stabilisation by boxes, a larger per-round batch cap, purging dominated
+columns, and polishing the generated blocks by local search.
+
+A later experiment tested the opposite direction and the account did not survive.
+Wentges dual smoothing, in a form where the smoothed duals steer only the search
+for columns, made one instance generate **ninety times more columns** (79924
+against 889) across six times more rounds and return a bound **one unit worse**.
+A second instance generated three and a half times more columns and lost twelve
+units of bound.
+
+So the column count is neither necessary nor sufficient for a better bound. What
+the four original results actually share is narrower than what was published: every
+intervention that made the loop generate the same columns more slowly, or fewer
+distinct ones, lost. That is consistent with diversity mattering, and equally
+consistent with the governing quantity being whether the pool happens to cover the
+columns the optimal master basis needs, which neither a count nor a measure of dual
+quality captures. The available evidence does not separate those two explanations.
+
+The transferable lesson is about the explanations rather than the loop. Four
+measurements pointing the same way supported a weak claim ("interventions that
+shrink the pool lose here") and a strong one ("the pool size is what matters"), and
+the strong one was the more useful-sounding, so it got written down. It took one
+experiment pushing in the untried direction to refute it. When a mechanism is
+inferred from failures that all share a direction, test the other direction before
+publishing the mechanism, because failures in one direction constrain the
+explanation far less than they appear to.
+
+### Correction: a certificate is only valid against the duals it is read from
+
+A Lagrangian bound is valid for any dual vector, which makes it tempting to treat
+the duals as a free parameter. A certificate of master optimality is not: the
+restricted master is optimal exactly when no column prices out against **its own**
+duals. Mixing the two, pricing against modified duals while reading the bound from
+the master solved with the true ones, produces a confident wrong answer rather than
+a weak one.
+
+In this session that mistake reported two instances' own incumbents back as proven
+bounds after two rounds, because the warm start had seeded the master with the
+incumbent's columns, so the restricted master value was the incumbent. A second
+defect compounded it: the smoothing target was allocated as a zero vector and
+written only when the bound improved, so on an instance whose bound never improved
+the duals were silently rescaled every round.
+
+The sound separation is simple and worth stating as a rule: **a column is valid
+whatever duals suggested it, so heuristic or modified duals may generate columns
+freely; a bound and a certificate must be computed from the true duals only.**
+
+The fourteen-instance correctness gate passed at every smoothing level while this
+was happening, because its instances certify in the first round, before the faulty
+path is reached. That is the second time in one session that this gate was blind to
+a soundness defect in a newly added search path. A gate is a regression test over
+the paths its instances exercise and carries no information about a path they never
+reach: a new search procedure needs an adversarial check aimed at its own code,
+written before its numbers are believed.
