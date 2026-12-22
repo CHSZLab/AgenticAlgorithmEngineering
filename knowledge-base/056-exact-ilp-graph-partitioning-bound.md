@@ -2417,3 +2417,102 @@ reference optima, which was found missing two instances that had been proven som
 time before. Both are consulted only when something breaks, which is exactly when
 their decay is least likely to be noticed. Check them on purpose, not on
 suspicion.
+
+## A tighter formulation can return a worse bound under a time limit
+
+Adding a valid inequality to a subproblem that is solved to optimality makes its
+bound at least as good. Adding one to a subproblem that is solved under a time
+limit can make the bound worse, because the bound you receive is not the
+subproblem's optimum but whatever the solver proved before the clock ran out, and
+an extra row costs time at every node of its own search.
+
+In this session the subproblem was the pricing problem of a Dantzig-Wolfe
+decomposition, solved for a fraction of a second to a few seconds per round. A
+degeneracy inequality, valid for every graph and tight in exactly the regime where
+earlier cardinality arguments went slack, improved the delivered bound on fifteen
+of forty-two runs, by up to thirty-eight per cent on mesh instances, and lowered
+it on six, including one instance that stopped proving optimality altogether.
+Confining the row to a later phase, where certification had already failed, did
+not separate the cases: the proof was still lost and the mesh gains disappeared,
+which located the benefit in the first phase and the harm in the solve cost
+rather than in the tightness.
+
+The lesson generalises past this inequality. When a bound comes out of a
+time-limited solve, every row added to that solve is a trade of tightness against
+search time, and the trade is bad wherever the solver was already close to
+proving what you needed. Before adding the row, ask whether the same quantity can
+be bounded outside the solver. A degeneracy bound has a closed form, since a
+d-degenerate graph holds at most d times the block size in edges, which makes the
+pricing objective at most the sum of the largest node coefficients raised by d
+over the block size: a sort rather than a constraint, valid for any graph, and
+taken as the smaller of it and the solver's own bound it cannot be worse than
+either. A bound computed beside the solver costs the solver nothing.
+
+## One lost proof can decide a verdict that fifteen improvements cannot
+
+With a shifted geometric mean of relative gaps and a shift of one, an instance
+proved to optimality contributes the logarithm of one, which is zero, and an
+instance at a five per cent gap contributes the logarithm of six. The step from
+proved to barely-not-proved is therefore the largest single move available in the
+metric, and it is much larger than the move from a ninety-five per cent gap to a
+ninety per cent one.
+
+A change that improved fifteen instances of forty-two, and was a two per cent
+improvement across the forty-one it did not break, came out two and a half per
+cent worse overall because it cost exactly one proof. Decomposing the metric with
+that one instance held at its old value is what revealed this; without the
+decomposition the result reads as a change that simply does not work, which is
+false and would have retired a good idea for the wrong reason.
+
+Two practices follow. Decompose a regression before believing its headline,
+because a metric that is deliberately sensitive to the outcome you care about will
+be dominated by single instances crossing that threshold. And when reporting such
+a result, give both numbers: the change is not a two and a half per cent
+regression, it is a two per cent improvement that loses a proof, and those call for
+different next steps.
+
+## Five interventions on one loop, five different failures
+
+A column generation loop in this session resisted every attempt to improve it,
+and the failures are worth recording together because each looked principled
+beforehand and each failed for its own reason:
+
+- Directing the solver at the pricing bound rather than at feasible columns
+  halved the column count and dropped one instance's bound from 179 to 123.
+- Textbook dual stabilisation, confining the duals to a box, collapsed the pool
+  thirty-six fold, from 22153 columns to 604.
+- Purging stale columns bought seventy-six per cent more rounds, and the extra
+  rounds carried less information: the gap was 1.65 per cent worse.
+- Shuffling the pricer's seed order so it did not always start from the same node
+  stopped the master descending at all, bound 121 against 162.
+- Raising the batch cap on greedy pricing from sixty to a hundred and fifty
+  stalled the ascent outright, with exactly one of the first two hundred pricing
+  calls returning a column and a final bound of zero.
+
+The common thread is that the loop's behaviour is a balance between how fast
+columns arrive and how much each one informs the duals, and every one of these
+changes perturbed that balance. A cap that looks arbitrary, sixty columns per
+round, turned out to be load-bearing: it is a throttle, not a discard. Before
+tuning such a loop, measure whether it is already at a local optimum, because five
+experiments spent confirming that is five experiments not spent elsewhere.
+
+## A premise check aimed at the wrong quantity is worse than none
+
+Checking a hypothesis' premise cheaply before building it saved several hours in
+this session. It also nearly discarded the session's best-founded idea, because
+the check measured the wrong thing.
+
+The question was whether a degeneracy bound could tighten a pricing relaxation.
+The check compared the degeneracy bound against the bound already implied for
+integral blocks, found it slack on sparse meshes, and wrote the idea off. But a
+relaxation's weakness is at its fractional optimum, not at integral points, and
+the bound cuts there. The correction was itself wrong: computing the fractional
+point as a uniform spread showed the row permitting more than the edge term
+reaches, so it should not bind at all, yet it lifted one instance's bound from 37
+to 51 reproducibly, because the relaxation's optimum concentrates its weight
+rather than spreading it.
+
+A cheap check carries the authority of a measurement, so a cheap check aimed at
+the wrong quantity is more dangerous than no check. Before trusting one, state
+which quantity decides the hypothesis and confirm the check measures that
+quantity. For a relaxation, that quantity is almost never an integral point.
