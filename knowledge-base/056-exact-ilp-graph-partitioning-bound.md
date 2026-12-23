@@ -2796,3 +2796,62 @@ condition fired, with the values that decided it, and the first run must be read
 line before its metric is read. The cost is one log line; the alternative is a chain of
 confident conclusions about code that did not run. The byte-identical metric across arms of
 a sweep is the signature to watch for: identical to the last digit means inert, not neutral.
+
+## When a bound family decays, read it as a map rather than a verdict
+
+Six independent bound families were tried here and all six weakened as the blocks grew: a
+semidefinite dual reached 95 per cent of the optimum at blocks of four, 81 at sixteen and
+exactly zero at 131; substitute pricing bounds had to land within the master value divided by
+k; tree inequalities capped at about k forced edges; a bisection floor measured a cut across
+two parts while the objective counted cuts across sixteen; and a densest-subgraph floor went
+negative at large blocks. Each was recorded as its own discard, which is six ways of saying
+the same thing without hearing it.
+
+Read as a map instead, that list says where the proofs are: small blocks. Following it to the
+smallest block a partition can have, where every block must hold a node, turns the problem
+into a different one. With blocks of at most two a block is a pair, a pair need not be
+adjacent, and the only thing an assignment can change is how many pairs happen to be edges,
+so
+
+    OPT = m - min(nu(G), n - k)
+
+by maximum matching. That is polynomial, and it proved optimality on a grid of 99856 nodes in
+0.014 s and on a random graph of 100000 nodes in 0.061 s, using 14 and 16 MB, after the same
+instances were out of reach of every formulation in the solver. The general lesson is not
+about partitioning: a family of bounds that decays along some parameter is telling you which
+regime is provable, and the regime at the extreme of that parameter may be a problem with a
+different complexity.
+
+## A cap in the model can make the bound free, leaving only the primal
+
+The first version of that matching solve spent 300 s and failed on the hundred thousand node
+random graph, finding 43124 of the 50000 pairs. The natural reading, and the one taken, was
+that the solver was too slow. It was the wrong reading. The model capped the pairs at n - k
+and each pair removes at most one edge from the cut, so m - (n - k) was already a valid lower
+bound: there was never a bound to close, and a matching of that size proves optimality by
+itself. Replacing the search with greedy matching plus augmenting paths proved both instances
+in milliseconds, a speedup of three orders of magnitude on one and a proof where there had
+been none on the other.
+
+The signature worth recognising: when a constraint bounds the objective from the direction the
+proof needs, a feasible solution attaining that bound is a complete proof, and a search is
+being asked to rediscover what a constructive algorithm supplies directly. Check whether the
+formulation's own rows already bound the objective before concluding that a timed-out run
+needs more time.
+
+## Push a working idea until it breaks, to find out what was doing the work
+
+Blocks of two worked, so blocks of three were tried the same way: only edges and connected
+triples can hold an internal edge, a sparse graph has O(m + sum of squared degrees) of them,
+and the block-count algebra generalises so cleanly that at two it reduces to the matching
+constraints already verified. It is exact and it agreed with the general model on every
+instance where both ran. At scale it proved nothing, not even at ten thousand nodes where the
+matching path finished in two milliseconds.
+
+The failure was more informative than the success. The boundary is not graph size but the
+complexity class: matching is polynomial and needs no search, set packing is NP-hard and its
+root LP does not finish at ten thousand nodes. Without the extension, the earlier result looks
+like the first of a series and invites a search for blocks of four and five; with it, the
+result is known to be a family of one block size, and exact solving is known to survive exactly
+as far as the polynomial boundary. When a restricted case suddenly works, extend it until it
+breaks: the break locates what the win actually rested on.
