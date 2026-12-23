@@ -2915,3 +2915,60 @@ and verified edge by edge, so a wrong guess loses the bound and never its validi
 The scope is narrow: it needs a graph that embeds in the lattice, no real graph in the benchmark
 does, and where k does not tile the rectangle a gap of up to about 10 per cent remains. The
 transferable part is the question to ask of a family: what is the most a set of s nodes can hold?
+
+## When the cut is small, let the effort follow the cut and not the graph
+
+A road network of 114599 nodes has a bisection of 16 edges. Every integer program tried paid for
+the nodes and returned a bound of zero. Combinatorial branch and bound after Delling, Goldberg,
+Razenshteyn and Werneck proves it in 7 s on one thread. Its bound is a flow between the assigned
+sides plus edge-disjoint cells that must be cut to balance them. To refute a cut below C, split
+the edges into C classes: a solution leaves one class uncut, so contract each class in turn.
+
+Two additions paid off.
+
+- Merge hanging trees and chain pieces of weight at most p, and widen the balance limit by
+  (C - 1) p. Each moved piece is charged to a cut edge of its own, so refuting the merged problem
+  refutes the original. Choose all merges before doing any: merging along a chain one piece at a
+  time collapsed whole chains while the slack paid for one. Brute force found that.
+- When a node joins a side, cancel the flow between that side and the node. An inherited flow
+  otherwise blocks edges the cells could use. This made the serial proof five times faster.
+
+## A floor for k blocks that needs no bisection
+
+Under a limit U every block has between L = n - (k - 1) U and U nodes. Let phi be the least number
+of edges leaving any node set of such a size. The block boundaries add up to twice the cut, so
+
+    cut >= k phi / 2
+
+and the bisection prover computes phi once its two sides have separate limits. The bound is tight
+when all blocks can have the least boundary at once: finan512 (74752 nodes, 261120 edges) is
+proved at k = 4 and k = 8 with cuts 324 and 648. Elsewhere one cheap block is counted k times; on
+the road network the floor is 24 against 46 at k = 4. The smallest block boundary in a heuristic
+partition caps the floor before any search, which tells where it is worth computing.
+
+## A parallel search must prove that it searched everything
+
+- Count a task when it is created and when it is finished. One that times out, throws or runs out
+  of memory is never finished, and then nothing is claimed.
+- Give each closed leaf at depth d the weight 2^-d. Per class the weights must add up to one. A
+  build that dropped one subtree on purpose was reported as unproved by this check.
+- Inject failures and confirm that no run claims a proof.
+- Treat a superlinear gain as a warning. Sixteen threads visited 17 times fewer nodes than one,
+  which looked like lost subtrees. It was a weakness of the serial version: a handed over subtree
+  started with a fresh flow. Knowing why was worth more than the speedup.
+- Print the certificate with the result. Enforcing it silently leaves a log that cannot show it.
+
+A recursive search also needs explicit thread stacks. The default was 2 MB and overflowed at a
+depth of about ten thousand.
+
+## A multiplier on the block size makes a priced bound worthless
+
+Prices on nodes avoid counting a cheap block k times: any prices pi give the bound sum(pi) plus k
+times the least of boundary(B) / 2 - pi(B) over feasible blocks B. If the size limits enter that
+minimum only through multipliers, the bound is zero for all prices, because a mixture of the empty
+set and the whole graph meets every condition. The search has to enforce the limits itself.
+
+Inside such a search, bound and size strengthen each other. If every block below a node has
+boundary at least v, a violating block must be worth more than v and so must weigh at least what
+the best priced nodes need to reach v. One target went from unfinished after 862241 nodes to
+proved in 6817. The approach is not finished: it has proved nothing beyond the simpler bounds.
