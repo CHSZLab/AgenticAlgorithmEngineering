@@ -94,6 +94,14 @@ git checkout <baseline-commit> && git am patches/*.patch
      "If there is no such line, the run crashed. Read the last 50 lines of `run.log` to find the error."),
     ("If the metric is equal or worse: `git reset` back to the previous best.",
      "If the metric is equal or worse: reset the branch back to the previous best."),
+    ("""```json
+"hooks": {"on_experiment_end": "~/bin/notify.sh",
+          "on_report_built": "./tools/sync_report.sh",
+          "on_error": ["~/bin/notify.sh", "./tools/page_me.sh"]},""",
+     """```json
+"hooks": {"on_experiment_end": "<command that sends a notification>",
+          "on_report_built": "<command that copies report/ elsewhere>",
+          "on_error": ["<first command>", "<second command>"]},"""),
 ]
 
 PLAIN_REPORT = [
@@ -173,8 +181,8 @@ def skill_md():
     old = old[:old.index("```\n", old.index("```bash") + 7) + 4]
     t = t.replace(old, "**Build.** After every experiment (after logging), rewrite the files in `report/generated/` "
                        "as described in `report-template.md` and compile `report/report.tex` to PDF with LaTeX, "
-                       "non-interactively and with its output discarded; a failing build is ignored.\n")
-    t = edit(t, "This writes `report/report.pdf`.", "This writes `report/report.pdf`. If LaTeX is not available, keep the sources and tell the user that the PDF could not be built.")
+                       "non-interactively and with its output written to `report/build.log`; a failing build does not stop the loop (see below).\n")
+    t = edit(t, "This writes `report/report.pdf`.", "This writes `report/report.pdf`. If LaTeX is not available, keep the sources and tell the user that the PDF could not be built; this is not a failed build.")
     t = edit(t, "then rebuild the report with `python3 report/build_report.py report`.",
              "then rebuild the report (see [Experiment Report](#experiment-report)).")
     t = edit(t, "if `metric` is omitted, the generator uses their geometric mean",
@@ -200,7 +208,7 @@ Otherwise, work without it.
     old = t[t.index("### Contributing Back"):t.index("## Philosophical Foundation")]
     t = t.replace(old, """### Contributing Back
 
-Permission is asked once, during [Setup](#setup) (step 8), and stored as `kb_contributions` in `report/session.json`. Never write a contribution unless it is `true`.
+Permission is asked once, during [Setup](#setup) (step 9), and stored as `kb_contributions` in `report/session.json`. Never write a contribution unless it is `true`.
 
 If permission was given, contribute every 10 experiments (loop step 12). Each session has **one** entry, which grows over the session:
 
