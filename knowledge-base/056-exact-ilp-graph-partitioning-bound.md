@@ -2586,6 +2586,11 @@ that does not move, and that the honest statement of a k-way exact partitioner's
 reach is in terms of block size, not instance size: a large instance is tractable
 when its blocks are small, and small blocks are not enough on their own.
 
+**Qualified later.** The boundary belongs to these five bounds, not to the problem. None of
+them uses what a large block of the given graph can look like. On square lattices that is known
+exactly, and the resulting floor is attained at blocks of 24964 nodes; see "A bound that knows
+the shape of a block does not decay with its size" at the end of this entry.
+
 ## A prototype that returns the same number at every budget is stuck, not converged
 
 A dual bound prototype returned 115.64 at six hundred iterations, 115.64 at three
@@ -2855,3 +2860,58 @@ What to take from it: print the model name and status on every result line, keep
 rather than the last, and treat a run that ends well short of its time limit as unexplained
 until a log explains it. A path that gives up should also hand over the partition and bound it
 has, not discard them.
+
+The packing model of that attempt was also wrong, which the comparison above did not reveal;
+the next section says how that was found.
+
+## Agreement on a few instances did not reveal an unsound model
+
+The first packing model for blocks of three required more of a partition than the problem does:
+it excluded a pair sharing its block with an unrelated node. It returned plausible values on
+the instances it was tried on. Against brute force on 288 random graphs of up to a dozen nodes
+it claimed 36 false optima, and on real graphs it later proved to be off by 4 edges in 1660 and
+by 318 in 5882.
+
+A second path, exact matching for blocks of two, was correct on every benchmark graph and wrong
+on a four-node weighted cycle, because it silently assumed unit weights.
+
+Both were found by the same cheap test: thousands of tiny random graphs, odd shapes included,
+compared with an enumeration that shares no code with the solver. Do this before the first
+large run of any new solve path, and measure the objective from the written solution, not from
+the formula the path used to derive it. Guard each path with the assumptions it makes.
+
+## Whether pieces fit into small blocks is linear up to five nodes
+
+Choose disjoint connected pieces, maximise the edges inside them, and require that they can be
+completed to k non-empty blocks of at most s nodes. For small s the fitting condition is linear
+in the number of pieces of each size, beside the condition that sum(|B| - 1) <= n - k:
+
+    s = 3:  pieces <= k
+    s = 4:  2 L + p <= 2 k                    L = pieces of 3 or 4 nodes, p = pairs
+    s = 5:  L <= k  and  2 L - t + p <= 2 k   L = pieces of 3 to 5, t = triples
+
+So the model stays a packing problem with a few extra rows. At 300 s and one thread it proved
+collaboration, metabolic and e-mail networks of up to 1589 nodes that a general model with
+column generation did not, and on triangulated meshes it left gaps of 0.05 to 2 per cent where
+the general model left 40 to 80. The limit is the number of connected pieces: graphs with hubs
+exceed four million at blocks of four or five.
+
+## A bound that knows the shape of a block does not decay with its size
+
+Every general bound tried here weakened as blocks grew. A bound specific to a graph family need
+not. A set of s cells of the square lattice holds at most 2 s - c(s) edges, c(s) = ceil(2 sqrt(s)).
+Hence, for a lattice graph with n nodes and m edges cut into blocks of sizes s_i,
+
+    cut >= m - 2 n + sum c(s_i)
+
+and on a full W x H rectangle, where a block can also use the border,
+
+    cut >= 1/2 sum min(c(s_i), W, H, c(n - s_i))
+
+minimised over the admissible sizes. Square tilings attain the second. A grid of 99856 nodes is
+proved at four blocks in 0.03 s. The coordinates are recovered from distances to two corners
+and verified edge by edge, so a wrong guess loses the bound and never its validity.
+
+The scope is narrow: it needs a graph that embeds in the lattice, no real graph in the benchmark
+does, and where k does not tile the rectangle a gap of up to about 10 per cent remains. The
+transferable part is the question to ask of a family: what is the most a set of s nodes can hold?
