@@ -2731,3 +2731,68 @@ without crossover is the standard way to get one. Note that a general "use barri
 experiment is a different and usually losing change, because barrier is slower per
 iteration; the narrow version solves only the final master whose duals feed the
 enumeration, and leaves the pricing loop alone.
+
+## A Lagrangian floor multiplied by k cannot be rescued by a cheap bound
+
+The Lagrangian bound for a set-partitioning decomposition with a cardinality row is
+
+```
+LB = z_RMP + k * min(0, rc_min),   rc_min = -(upper bound on the pricing objective) - mu
+```
+
+and it is valid whatever the pricing did, which is what makes it attractive: the pricing
+problem may time out and the bound still holds. The trap is the multiplier. The floor only
+clears zero when `|rc_min| <= z_RMP / k`, so with a master value near 2000 and k = 16 the
+pricing bound has to be within about 125 of the true pricing optimum. Any bound looser than
+that yields a floor so negative it never improves on the trivial one, and the run reports no
+bound at all despite computing a valid one every round.
+
+Five experiments in this session died against that single mechanism before it was stated:
+a pricing relaxation strengthened by cardinality, a degree-capped edge count, a
+`t(t-1)/2` edge bound, and the exact algebraic bound `pobj(B) <= sum of duals of B`
+(which follows because a block's internal edges never exceed half the sum of its degrees,
+so the `-deg/2` terms cancel). Every one of them is valid. Every one of them is inert,
+because none is within `z_RMP / k` of the pricing optimum on an instance where pricing
+cannot be solved.
+
+**Transferable rule.** Before investing in a cheaper valid bound for a Lagrangian floor,
+compute how tight the bound must be for the floor to bind, by dividing the master value by
+the multiplier on the dual being relaxed. If the required tightness is a small fraction of
+the quantity being bounded, no cheap bound will do, and the only remaining lever is making
+the subproblem itself tractable. This is a one-line calculation that would have saved five
+experiments.
+
+## A proof mechanism: improve the incumbent to shrink the window you must enumerate
+
+Where the relaxation is tight but a proof is still out of reach, the obstacle is often
+proving *exhaustiveness* of a candidate set rather than searching it. The working sequence:
+
+1. Certify the relaxation, so the duals are its own and the bound is real.
+2. Spend budget improving the incumbent at the wide reduced-cost window. This is cheap and
+   is the step that matters, because the window is `incumbent - 1 - z_RMP`.
+3. The improvement tightens the window, often by orders of magnitude in the number of
+   qualifying columns: on a 105-node instance, 1.24 to 0.24 took the qualifying set from
+   over 100000 columns to 753.
+4. Enumerate the tightened window completely and solve the exact cover over it. Infeasibility
+   over a *provably complete* pool is a proof.
+
+Two measured warnings. Enumerating at the wide window is worse than useless: the complete
+set was large enough that the exact cover over it could not even find the improving solution
+that a small incomplete pool finds in seconds, so the wide pass must stay incomplete and
+cheap. And the pass that proves must have budget reserved for it, because the pass that
+improves will otherwise spend the run to its last second and the proof pass never executes
+at all: 0 of 5 replicates against 3 of 3 once a share was held back.
+
+## Check that the thing you are testing is switched on
+
+Four times in this session a result was measured for a feature that never executed: a guard
+whose threshold was never met, a closing step gated on a condition that never held, a
+column cap that was never reached, and a reserve that computed to zero because the budget
+it scaled against was a quarter of what was passed in. Each time the measurement looked like
+a clean refutation, and each time three or more further experiments were built on it.
+
+**Transferable rule.** Any experiment whose change is conditional must print that the
+condition fired, with the values that decided it, and the first run must be read for that
+line before its metric is read. The cost is one log line; the alternative is a chain of
+confident conclusions about code that did not run. The byte-identical metric across arms of
+a sweep is the signature to watch for: identical to the last digit means inert, not neutral.
