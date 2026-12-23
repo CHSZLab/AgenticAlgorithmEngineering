@@ -2839,19 +2839,19 @@ being asked to rediscover what a constructive algorithm supplies directly. Check
 formulation's own rows already bound the objective before concluding that a timed-out run
 needs more time.
 
-## Push a working idea until it breaks, to find out what was doing the work
+## A fall-through can put another model's numbers in your table
 
-Blocks of two worked, so blocks of three were tried the same way: only edges and connected
-triples can hold an internal edge, a sparse graph has O(m + sum of squared degrees) of them,
-and the block-count algebra generalises so cleanly that at two it reduces to the matching
-constraints already verified. It is exact and it agreed with the general model on every
-instance where both ran. At scale it proved nothing, not even at ten thousand nodes where the
-matching path finished in two milliseconds.
+Blocks of three were tried after blocks of two, as exact set packing over edges and connected
+triples. An earlier version of this entry reported that it failed at scale and concluded that
+exact solving ends at the polynomial boundary. That conclusion is withdrawn. The packing path
+returned "no proof" and the general model then ran, printing its own result line, and the
+script kept the last line. Three of the four published rows belonged to the general model.
 
-The failure was more informative than the success. The boundary is not graph size but the
-complexity class: matching is polynomial and needs no search, set packing is NP-hard and its
-root LP does not finish at ten thousand nodes. Without the extension, the earlier result looks
-like the first of a series and invites a search for blocks of four and five; with it, the
-result is known to be a family of one block size, and exact solving is known to survive exactly
-as far as the polynomial boundary. When a restricted case suddenly works, extend it until it
-breaks: the break locates what the win actually rested on.
+The rerun, with the model name and solver status logged, showed the packing model within 0.14
+per cent of optimal on a grid of ten thousand nodes and 0.72 per cent on one of a hundred
+thousand, at the 300 s limit. It gave no useful bound on random graphs of those sizes.
+
+What to take from it: print the model name and status on every result line, keep every line
+rather than the last, and treat a run that ends well short of its time limit as unexplained
+until a log explains it. A path that gives up should also hand over the partition and bound it
+has, not discard them.
