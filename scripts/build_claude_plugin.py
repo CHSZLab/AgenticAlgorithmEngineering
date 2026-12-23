@@ -202,7 +202,7 @@ Otherwise, work without it.
 
 Permission is asked once, during [Setup](#setup) (step 8), and stored as `kb_contributions` in `report/session.json`. Never write a contribution unless it is `true`.
 
-If permission was given, contribute every 10 experiments (loop step 12). Each session has **one** entry, which grows over the session:
+If permission was given, contribute every 10 experiments (loop step 13). Each session has **one** entry, which grows over the session:
 
 1. **First contribution** (experiment 010): write `report/kb-entry.md` with a title and the sections **Problem** (what was optimized, inputs, metric) and **What Worked** (the transferable insight, specific enough to act on), plus optionally **Experiment Data** (baseline vs. best), **What Didn't Work**, **Code Example** and **Environment**, and record `kb_entry` in `report/session.json`.
 2. **Later contributions** (experiments 020, 030, ...): update the same file with what the last 10 experiments taught (new techniques that worked, dead ends worth recording, updated baseline vs. best numbers).

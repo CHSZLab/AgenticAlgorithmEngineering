@@ -113,7 +113,7 @@ The agent derives these from its understanding of the code. Examples:
 - "The sorted output must be a permutation of the input."
 - "The loss must be finite and non-negative after every training step."
 
-Present the assertions to the user for confirmation during setup. The user may add, modify, or remove assertions. Once agreed upon, verify them after every implementation, before running the full benchmark. If an assertion fails, the change is incorrect; discard it immediately (no need to benchmark) and log it as a crash.
+Present the assertions to the user for confirmation during setup. The user may add, modify, or remove assertions. Once agreed upon, verify them after every change is committed, before running the full benchmark (loop step 6). If an assertion fails, the change is incorrect; discard it immediately (no need to benchmark) and log it as a crash.
 
 Assertions are distinct from the benchmark metric. The metric measures performance; assertions guard correctness. A change that improves the metric but violates an assertion is always discarded.
 
@@ -277,17 +277,18 @@ LOOP FOREVER (DO NOT STOP EVER):
 3. **Analyze**: Predict the expected outcome and assess whether the experiment is worth running.
 4. **Implement**: Modify the target file(s) according to the hypothesis.
 5. **Commit**: commit the change, with the hypothesis in the commit message. Save the change and the prediction for the report: the commit with its diff as `report/experiments/NNN/change.patch` and the first half of `meta.json` (see [Experiment Report](#experiment-report)).
-6. **Experiment**: Run the benchmark `<run_command>` with all of its output redirected to `run.log` (do NOT use tee or let output flood your context).
-7. **Measure**: Extract results: the line starting with `<metric>:` in `run.log`.
-8. **Evaluate**:
+6. **Check assertions**: Verify every agreed assertion (see [Assertions](#assertions)) on the committed change. If one fails, skip the benchmark, reset the branch back to the previous best, and continue at step 10 with status `crash`; name the failed assertion in the verdict of `meta.json`.
+7. **Experiment**: Run the benchmark `<run_command>` with all of its output redirected to `run.log` (do NOT use tee or let output flood your context).
+8. **Measure**: Extract results: the line starting with `<metric>:` in `run.log`.
+9. **Evaluate**:
    - If there is no such line, the run crashed. Read the last 50 lines of `run.log` to find the error. Attempt a fix if trivial; otherwise give up on this hypothesis.
    - If the metric improved: keep the commit, advance the branch, and export it as the next numbered patch in `patches/` (see [Patches](#patches)).
    - If the metric is equal or worse: reset the branch back to the previous best.
-9. **Log**: Record the result in `results.tsv`.
-10. **Reflect**: What did this result tell you? Update your model. Did it confirm, refute, or refine your hypothesis? Use induction from accumulated results to generate the next hypothesis.
-11. **Report** (mandatory, every experiment): Complete `report/experiments/NNN/meta.json` with status, measurements, verdict, and reflection, then rebuild the report (see [Experiment Report](#experiment-report)).
-12. **Contribute** (every 10 experiments): If `kb_contributions` is `true` in `report/session.json` and the experiment number is a multiple of 10 (`010`, `020`, ...), write or update `report/kb-entry.md` (see [Contributing Back](#contributing-back)). Do not ask the user; permission was given in setup. If it is `false` or missing, skip this step.
-13. **Go to 1**.
+10. **Log**: Record the result in `results.tsv`.
+11. **Reflect**: What did this result tell you? Update your model. Did it confirm, refute, or refine your hypothesis? Use induction from accumulated results to generate the next hypothesis.
+12. **Report** (mandatory, every experiment): Complete `report/experiments/NNN/meta.json` with status, measurements, verdict, and reflection, then rebuild the report (see [Experiment Report](#experiment-report)).
+13. **Contribute** (every 10 experiments): If `kb_contributions` is `true` in `report/session.json` and the experiment number is a multiple of 10 (`010`, `020`, ...), write or update `report/kb-entry.md` (see [Contributing Back](#contributing-back)). Do not ask the user; permission was given in setup. If it is `false` or missing, skip this step.
+14. **Go to 1**.
 
 ## Operational Rules
 
@@ -326,7 +327,7 @@ Otherwise, work without it.
 
 Permission is asked once, during [Setup](#setup) (step 8), and stored as `kb_contributions` in `report/session.json`. Never write a contribution unless it is `true`.
 
-If permission was given, contribute every 10 experiments (loop step 12). Each session has **one** entry, which grows over the session:
+If permission was given, contribute every 10 experiments (loop step 13). Each session has **one** entry, which grows over the session:
 
 1. **First contribution** (experiment 010): write `report/kb-entry.md` with a title and the sections **Problem** (what was optimized, inputs, metric) and **What Worked** (the transferable insight, specific enough to act on), plus optionally **Experiment Data** (baseline vs. best), **What Didn't Work**, **Code Example** and **Environment**, and record `kb_entry` in `report/session.json`.
 2. **Later contributions** (experiments 020, 030, ...): update the same file with what the last 10 experiments taught (new techniques that worked, dead ends worth recording, updated baseline vs. best numbers).
