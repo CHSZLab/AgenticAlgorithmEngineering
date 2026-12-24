@@ -3014,3 +3014,42 @@ step really ran. A first set of small graphs passed without merging a single nod
 
 Run both versions at once, repeat the pair, and keep the number of threads below the number of
 cores. One change looked two units better in three single runs and two units worse in both repeats.
+
+## Judge a general solver on a broad set, and expect the first held-out result to disappoint
+
+After many experiments on a few graphs, the solver was moved to a set of 433 runs in eleven classes,
+with 339 more runs held out, and one thread and 60 seconds per run. Results are proofs, then the
+shifted geometric mean gap.
+
+| set | runs | before: proofs, gap | after: proofs, gap |
+|---|---|---|---|
+| development | 433 | 80, 31.7 % | 93 and 96 (two repeats), about 12 % |
+| held out | 339 | 47, 38.1 % | 46, 16.5 % |
+
+The gap improvement carried over. The gain in proofs did not. The proof counts include runs that are
+correctly shown to be infeasible (12 and 8), which should be reported separately, because every
+version solves them.
+
+- Pair the runs. On the development set 15 runs were gained and 1 lost, held out 2 and 2.
+- Two runs of the same binary differed by 3 proofs. Smaller differences are not evidence.
+- Hold out whole generator types and families of graphs, not only seeds.
+
+## A flow bound for k blocks that works on any graph
+
+Send y w(u) units from a node v to every node u of a set S. The block of v weighs at most U, so nodes
+of weight at least w(S) - U lie outside it, and the cut edges carry at least y (w(S) - U). If many
+such flows together respect the edge weights, the sum of these values is a lower bound, for every k
+and all weights. Multiplicative prices and shortest path trees find the flows. On the
+development set this did more for the gap than any change to the integer program.
+
+- Let the phase stop when the bound grows by less than 1 % while its time grows by half.
+- The final prices, scaled, are a good fractional cut. They are a good start for a cutting plane
+  model with one binary variable per edge, whose rows are the same trees.
+- Such a model can lose proofs by running on below a bound that is already known. Stop it then.
+
+## Keep estimates and certificates in separate variables
+
+An eigenvalue estimate was merged into the proven bound, which gave a bound of 1 on three graphs
+whose optimum is 0. The final check (no claim if the bound exceeds the cut) refused the result.
+A second guard voids every claim of a run in which any bound is infinite or not a number. Test such
+guards by injecting faults: before the guard, a finite bound of 1e60 became a false proof.
