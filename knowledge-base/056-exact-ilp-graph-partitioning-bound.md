@@ -3031,6 +3031,21 @@ correctly shown to be infeasible (12 and 8), which should be reported separately
 version solves them. (An earlier version of this table had 47 in place of the first 46. One of those
 proofs was false, see the last section.)
 
+A second evaluation came after about twenty more experiments, judged on fresh graphs from the same
+generators in addition to the development set. The comparison was written down before the run, and
+both versions ran in one sweep with three repeats:
+
+| held out, 339 runs | proofs with a partition | infeasible | gap |
+|---|---|---|---|
+| before | 38, 38, 37 | 8 | 16.3 % |
+| after | 43, 42, 43 | 8 | 12.6 % |
+
+This time the proofs carried over (7 gained in all repeats, 1 lost). What differed was the way of
+selection: several repeats per version on an idle machine, fresh graphs that rotate, and changes
+kept only if no class loses.
+
+- A change that acts on few runs cannot be judged by the mean of the whole set. Compare on the runs
+  it can reach, with more repeats. One such change had looked two proofs better and turned out neutral.
 - Pair the runs. On the development set 15 runs were gained and 1 lost, held out 2 and 2.
 - Two runs of the same binary differed by 3 proofs. Smaller differences are not evidence.
 - Hold out whole generator types and families of graphs, not only seeds.
