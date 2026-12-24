@@ -3024,11 +3024,12 @@ shifted geometric mean gap.
 | set | runs | before: proofs, gap | after: proofs, gap |
 |---|---|---|---|
 | development | 433 | 80, 31.7 % | 93 and 96 (two repeats), about 12 % |
-| held out | 339 | 47, 38.1 % | 46, 16.5 % |
+| held out | 339 | 46, 38.1 % | 46, 16.5 % |
 
 The gap improvement carried over. The gain in proofs did not. The proof counts include runs that are
 correctly shown to be infeasible (12 and 8), which should be reported separately, because every
-version solves them.
+version solves them. (An earlier version of this table had 47 in place of the first 46. One of those
+proofs was false, see the last section.)
 
 - Pair the runs. On the development set 15 runs were gained and 1 lost, held out 2 and 2.
 - Two runs of the same binary differed by 3 proofs. Smaller differences are not evidence.
@@ -3053,3 +3054,57 @@ An eigenvalue estimate was merged into the proven bound, which gave a bound of 1
 whose optimum is 0. The final check (no claim if the bound exceeds the cut) refused the result.
 A second guard voids every claim of a run in which any bound is infinite or not a number. Test such
 guards by injecting faults: before the guard, a finite bound of 1e60 became a false proof.
+
+## Contract with the capacity a bound leaves unused
+
+Tree flows give a lower bound B together with loads l(e) <= c(e). Every feasible partition then cuts at
+least B plus the unused capacity c(e) - l(e) of its cut edges. So if the minimum cut between u and v in
+the unused capacities exceeds C - 1 - B, for the cut C of a known partition, u and v share a block in
+every better partition and become one node.
+
+- The rule needs no assumption about balance: better partitions keep their cut, block weights and number
+  of blocks. A merged node heavier than the limit, or fewer than k nodes, proves that C is optimal.
+- Scans in the style of Nagamochi and Ibaraki find such pairs in nearly linear time.
+- It works when the gap is small and the graph is sparse or clustered. One graph with 100,000 nodes and
+  k = 8 went down to about 100 nodes and was then solved. It does nothing for dense graphs and hubs.
+- A bound b for the contracted graph proves min(b, C) only. Cap it there.
+- Reduce while the flows run, not at the end: this took one instance from 49 to 9 seconds. Read the value
+  before the loads if other threads add to both.
+- Development set, two fair repeats: 93 and 93 proofs to 95 and 95.
+
+## Chains and hanging trees as single nodes of a flow bound
+
+On road networks a flow tree can treat a chain of equal edges or a hanging tree as one node. The hidden
+edges need two corrections, for amounts that are cut off inside a chain and for flows that start there.
+On a road network with 1.4 million nodes the bound at k = 4 rose from 60 to 100 (best cut 171).
+
+## Balance conditions per node make a strong bound for graphs with hubs
+
+Unit vectors for the nodes, and for each node the condition that the nodes of its block weigh at most U,
+give a semidefinite relaxation that can be proven with a sparse factorisation. On a social network with
+28,000 nodes the bound at k = 4 rose from 16,000 to 85,000 (best cut 137,000). A few hundred Lanczos steps
+tell whether the factorisation will succeed. Try it only when the value it can prove beats the forecast
+of the competing bound; fixed limits on the needed loss each lost some graphs.
+
+## Near the time limit, measure on fair ground
+
+A new version seemed to lose 3 of 90 proofs in every sweep. On an idle machine both versions proved the
+same runs. The sweeps ran 180 processes on 128 cores, 8 to 10 % slower per process, and proofs that need
+50 of 60 seconds fell away.
+
+- Give every process its own physical core, interleave the versions within one sweep, and keep other work
+  on other cores. All versions then agreed within one proof.
+- A crossed test (each version in front, each as the load behind) separates logic from load.
+- Look up which binary a stored run used before arguing from its name.
+
+## Compare every bound with every cut ever found
+
+A check of 46,601 stored runs, bound against the best cut known from any version, found one bound above a
+known cut. An old eigenvalue bound took its block limit from the number of nodes on graphs with node
+weights. Enumeration then showed 62 wrong values in 2,053 small graphs. The bound was only used from 500
+nodes on, so no test on small graphs had reached it.
+
+- Run this check after every sweep. It takes a minute.
+- If code has a lower limit on the size, test it with that limit removed.
+- Test the test: break the code on purpose and see it fail. One such check passed only because the
+  compiler had picked up the unbroken header.
