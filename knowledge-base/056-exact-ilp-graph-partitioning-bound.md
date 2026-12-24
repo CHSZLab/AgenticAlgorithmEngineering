@@ -2971,4 +2971,46 @@ set and the whole graph meets every condition. The search has to enforce the lim
 Inside such a search, bound and size strengthen each other. If every block below a node has
 boundary at least v, a violating block must be worth more than v and so must weigh at least what
 the best priced nodes need to reach v. One target went from unfinished after 862241 nodes to
-proved in 6817. The approach is not finished: it has proved nothing beyond the simpler bounds.
+proved in 6817. The next section replaces this by a single bound.
+
+## Join flow, size, price and cells through one multiplier
+
+The priced search asks whether a block B exists with boundary(B) < mu + p(B). Let v be the flow
+between the assigned sides, and grow disjoint cells of free nodes, each hanging on a side by an
+edge the flow leaves room on. A cell that is split from its side costs one more edge. For any real
+l, the added weight times l is at most max(l (U - w), l (L - w)), with w the weight already in B.
+So a violating block is excluded if, for some l,
+
+    mu + p(assigned) + max(l (U - w), l (L - w)) + sum over loose nodes of (p - l w)+
+      + sum over cells of max(0, r - 1) or, for cells on the block's side, max(P - l W, r - 1)
+
+is at most v, where r is the sum of (p - l w)+ over the cell, and P and W are its price and weight.
+
+- Every l is valid, so a poor l never gives a wrong proof. It only gives a weak bound, and nothing
+  in the output shows that. The expression is convex in l: bisect on the sign of its slope, and
+  include the breakpoints of whole cells near (P + 1) / W in the range.
+- The separate cell bounds became useless next to it. Dropping them added 96 nodes to 48493.
+- Branch on nodes with a high price. That gave 1.9 to 2.9 times fewer nodes at three targets.
+- Use local search to find violating blocks and the exact search to exclude them.
+
+On the road network with 114599 nodes and k = 4 this proves a floor of 38, where the boundary
+floor gives 24 and the best known cut is 46.
+
+## Equal node counts are a test for a parallel search
+
+If the work at a node depends on its assignment only, the tree has the same size for any number of
+threads. Here it did not: more threads visited fewer nodes, which again looked like lost subtrees.
+The cause was a multiplier remembered from the previous node, which hid how roughly it was
+computed. With the exact one the tree had 48493 nodes on 4, 12 and 24 threads.
+
+## Test the whole chain, not only the search
+
+The search agreed with enumeration while the complete program still made 26 false claims on small
+graphs. The slack that pays for merging had grown until an empty block was allowed. Two habits
+found it: ask the program to prove values just above the known optimum, and count how often each
+step really ran. A first set of small graphs passed without merging a single node.
+
+## Comparisons under a time limit need the same moment and spare cores
+
+Run both versions at once, repeat the pair, and keep the number of threads below the number of
+cores. One change looked two units better in three single runs and two units worse in both repeats.
