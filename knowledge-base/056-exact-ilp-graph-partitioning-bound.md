@@ -3178,3 +3178,75 @@ when a path is taken, and count those lines before believing a clean result.
 A rule for choosing the kind of flow tree raised the bound on one web graph by a factor of five and the mean
 over 48 development cases by 3 %. On 23 graphs that were in no suite the mean fell by 7 %. Keep a few
 graphs outside every suite for such decisions.
+
+## Drop the coupling row, and pricing becomes local
+
+For small blocks (up to about 18 nodes) the relaxation over whole blocks is hardly weaker without the row for
+the number of blocks. Then only connected sets matter, and pricing is one small search per node.
+
+- Dual values that are not yet feasible still give a bound: lower the prices of every set with a surplus until
+  none is left, and sum them up. This was far better than charging each node its own best surplus.
+- Share the step budget between the nodes. Most need few steps, some need very many.
+- Look at the hopeless cases first: a cheap test with the prices of the best partition saved 8 to 14 of 60 s.
+- Feasible prices can be improved region by region. Regions with disjoint surroundings are independent, so this
+  runs in parallel (bounds on two meshes with 45,000 and 65,000 nodes rose by 10 % with 16 threads). With one
+  thread the whole program was as good.
+- The test against enumeration did not find a missing lock on tiny graphs with three threads. With random
+  delays in the threads it did, at once.
+
+## A bound that jumps between two levels is a scheduling fault
+
+Collect the final bound of every run over many builds and list the cases with a spread above 10 %. Of 1115
+cases 76 were on that list. Some of them are real improvements or chance, but the logs of a few showed faults
+that had passed for noise:
+
+- An iterative dual whose certified loss jumps was used in its last state. Keep the best state.
+- A proof was given up since it was worth 0.6 % less than the forecast of the other method, while its relaxation
+  was worth twice as much. Go on while the promise is large.
+- The forecast of the other method assumed a constant gain for each doubling of the time. On large graphs it
+  still grew linearly, and the forecast was too low by a factor of three.
+- The speed of a dense factorisation was measured on a matrix that was too small for the number of threads,
+  and while other threads were still busy. The rating was a third of the real speed, so large proofs seemed
+  out of reach.
+
+## Size limits deserve a second look
+
+Large irregular graphs had bounds close to zero, and a vector relaxation that was worth 40 times more had no
+proof because of a limit on the factorisation. Its real cost, after the elimination of nodes with few
+neighbours, was 2e10 to 3e13 operations. With 12 threads and 60 s one graph with 100,000 nodes and 300,000
+edges went from a bound of 7,900 to 41,440 at a cut of 70,294. Compute the cost before you call a proof impossible.
+
+## Forests need their own search
+
+A multilevel heuristic was up to 47 % above the best cut on trees with 100,000 nodes, and rounding helped only
+now and then. Three steps removed the luck: cut a depth first order (heaviest subtree last) into blocks where
+few edges cross, split pairs of neighbouring blocks in the best way with a dynamic program over the trees (only
+entries below the present cut matter, which keeps the tables sparse), and partition small groups of
+neighbouring blocks anew. The mean distance to the best known cut fell from 3.9 to 0.1 %.
+
+## Triangle inequalities as new edge weights
+
+For a relaxation with unit vectors, inequalities on the triangles of the graph need no new machinery. Moving
+weight m from the edges ab and bc to ac, and taking the same m from both, never makes the cut of a partition
+heavier, since a and c are separated only if one of the other two pairs is. Extra weight l on an edge makes it
+heavier by at most l. So a bound for the new weights, less the sum of all l, is a bound for the old ones. The
+pattern of the matrix stays the same, and so does the cost of the proof.
+
+- On friendship networks the proven bound rose by 8 to 20 %, on random graphs not at all.
+- Round the multipliers to multiples of a power of two. Then all sums are exact and need no error margin.
+- Do not judge an iterative relaxation by its value. On meshes it stood at 912 with a cut of 71. The value less the
+  estimated loss of a proof told the two kinds of graphs apart: 125 % loss there, below 1 % on the networks.
+- A forecast for the competing method was no guide either. It said twice what that method reached.
+
+## A certificate must accept the harmless special case
+
+The proof refused a matrix because one set of conditions had only zero multipliers. The code took this for an
+error, although such a set adds nothing. It cost three dense graphs 18 % of their bound, and four proofs in a row
+failed with a loss far above the estimate. If a proof fails where the estimate says it cannot, print which test refused it.
+
+## Longer cycles do not help on meshes
+
+Cycle inequalities extend the triangle ones to graphs without triangles. In a prototype the search for violated
+cycles, limited to 3000 steps for each edge, found none on three meshes, and on a fourth the value rose by 1 %. The
+relaxation stood at 9 with a cut of 123 on one of them, far too low for such small gains to matter. Check the value and
+the number of violated inequalities in a small program before building them into the solver.
