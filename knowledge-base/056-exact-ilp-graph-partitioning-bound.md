@@ -3279,3 +3279,33 @@ code, with the new option off. That comparison took a minute. Do it first.
 On large graphs the phases after the flow bound took 30 to 40 % of the time and had not raised the bound in any of 94
 runs. A table over 1,760 runs, by size, block size and remaining gap, showed where they do help: below 2,000 nodes,
 near trees, for tiny blocks and for small gaps. Elsewhere the flows now keep the time. The logs held this all along.
+
+## Measure a kernel in the build and under the load in which it runs
+
+The dense Cholesky factorisation behind the vector proof took twice as long in the solver as in its own test program.
+The build of the solver passes `-funroll-loops`, and GCC 13 then unrolls the innermost loop of the 6 x 8 kernel as well:
+6.9 instead of 13.1 billion multiplications per second. `#pragma GCC unroll 1` on that loop restored the speed, with
+the same result to the last digit shown. The kernel had been tested several times before, always without the flag.
+
+- Compile kernel tests with the exact flags of the program, and compare their time with the phase times in its log.
+- A second level of blocks (48 and 192 columns) gave 7 % on an idle machine and 18 % with twelve copies at once. Then the
+  copies share the path to the memory. Decide on such changes under the load of the real runs.
+- A forecast of the time from a matrix with 768 rows was half of the real rate, from 2,304 rows four fifths.
+- On 159 graphs that depend on this proof, the mean gap fell from 39.2 to 38.1 %, more than from three attempts to
+  repair the scatter of the proof itself.
+
+## Many threads need smaller steps, but not from the beginning
+
+In a multiplicative weights method, trees that are built at the same time do not see each other's prices. If each covers
+half of the graph, 64 threads act like one step that is 64 times as large. On some graphs 64 threads then built two to
+five times as many trees as 16 and ended with a lower bound (52 instead of 65 with a cut of 71). All bounds were valid,
+so no test for correctness shows this. Compare the bound over the number of threads, graph by graph.
+Smaller steps from the start repaired these graphs and cost up to a quarter of the bound on the largest ones, where only
+few trees are built and large steps bring them forward.
+
+## Plant an error where the test can see it
+
+A planted error in a new path to the bound went unnoticed on 260 random clustered graphs. The relaxation was at half of
+the optimum there, so a value that was a few percent too high stayed below it. On dense graphs with 8 to 18 nodes the
+relaxation comes within 10 % of the optimum, and a planted error was found within 120 graphs. Compare every certified
+value with the optimum, not only the final answer.
