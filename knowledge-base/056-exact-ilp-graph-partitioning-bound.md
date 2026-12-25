@@ -3098,8 +3098,9 @@ On a road network with 1.4 million nodes the bound at k = 4 rose from 60 to 100 
 Unit vectors for the nodes, and for each node the condition that the nodes of its block weigh at most U,
 give a semidefinite relaxation that can be proven with a sparse factorisation. On a social network with
 28,000 nodes the bound at k = 4 rose from 16,000 to 85,000 (best cut 137,000). A few hundred Lanczos steps
-tell whether the factorisation will succeed. Try it only when the value it can prove beats the forecast
-of the competing bound; fixed limits on the needed loss each lost some graphs.
+tell whether the factorisation will succeed. Fixed limits on the needed loss each lost some graphs. Choosing by a forecast of
+the competing bound was not reliable either, see "A forecast must not decide about a proof that is nearly
+done" below.
 
 ## Near the time limit, measure on fair ground
 
@@ -3123,3 +3124,57 @@ nodes on, so no test on small graphs had reached it.
 - If code has a lower limit on the size, test it with that limit removed.
 - Test the test: break the code on purpose and see it fail. One such check passed only because the
   compiler had picked up the unbroken header.
+
+## Let overloaded edges pay their excess instead of scaling everything
+
+A packing of flow trees with total value V and use u(e) is usually divided by the largest ratio u(e)/c(e).
+Every scale s gives a bound: cut >= sV - sum over e of max(0, s u(e) - c(e)). The best s is where the use
+of the full edges sums to V. A few overloaded edges then cost only what they carry too much.
+
+- 48 large runs, one thread: mean gap 37.0 to 33.8 %. With 16 threads 31.6 to 26.8 %.
+- When one edge stands for a chain or a hanging tree, it is enough that it pays once. Any partition can be
+  simplified, without a larger cut, until at most one hidden edge of a chain is cut.
+
+## More threads build more trees, not a better bound
+
+With 1, 4, 16 and 64 threads the number of trees grew linearly (77 to 4,896 in 40 s), the bound did not
+(178, 370, 788, 865). So neither memory nor locks were the limit, but the value of each additional tree.
+Measured with the old scaling; measure again after a change of the bound.
+
+## A forecast must not decide about a proof that is nearly done
+
+A strong bound (vectors, 10 to 20 s) and a steady one (flows) compete for the time. A forecast of the
+steady one decided. It was wrong by up to a factor of two in both directions, and a better steady bound
+made its forecast larger and thereby lost proofs elsewhere: the gap on a social network rose from 32 to
+41 %. A better curve fit for the forecast did not repair this. What did:
+
+- One thread: also run the proof if the steady bound, at half of its forecast, would lose more than the
+  proof costs, but only if the proof is nearly certain. Without that condition a proof that was secured to
+  46 % used half of the time and failed.
+- Several threads: no choice. The proof runs beside the flows, and its result is used if it helps.
+- Do not stop a proof under way because the share of its phase is over. One was cut off shortly before
+  its end, which cost 93 % of the bound.
+
+## Look for results that are found and then lost
+
+Three leaks between phases, all found by reading logs of single runs and then counted over the whole set:
+
+- 28 % of the runs started later phases from a worse solution than the best one known.
+- In 1.4 % of the runs a phase found a better solution and the final answer did not contain it, once by 9 %.
+- A covering relaxation returned overlapping blocks, and the whole solution was thrown away. Leaving each
+  node in one of its blocks repairs it.
+
+Local search from the best solution, after a rounding step and for at most 4 % of the time, brought the
+mean distance to the best known cut from 0.7 to 0.2 %.
+
+## Check that the check reaches the new code
+
+98 instances with known optima passed with the new parallel path, and none of them had entered it. A build
+that forces the path entered it 40 times, with 26 finished proofs, and only that was a test. Print a line
+when a path is taken, and count those lines before believing a clean result.
+
+## A gain on the graph that inspired a change is not evidence
+
+A rule for choosing the kind of flow tree raised the bound on one web graph by a factor of five and the mean
+over 48 development cases by 3 %. On 23 graphs that were in no suite the mean fell by 7 %. Keep a few
+graphs outside every suite for such decisions.
