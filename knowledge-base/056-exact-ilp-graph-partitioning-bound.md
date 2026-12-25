@@ -3135,11 +3135,15 @@ of the full edges sums to V. A few overloaded edges then cost only what they car
 - When one edge stands for a chain or a hanging tree, it is enough that it pays once. Any partition can be
   simplified, without a larger cut, until at most one hidden edge of a chain is cut.
 
-## More threads build more trees, not a better bound
+## More threads: first more trees only, later a better bound
 
 With 1, 4, 16 and 64 threads the number of trees grew linearly (77 to 4,896 in 40 s), the bound did not
 (178, 370, 788, 865). So neither memory nor locks were the limit, but the value of each additional tree.
-Measured with the old scaling; measure again after a change of the bound.
+
+Measured again after many changes, on five graphs with 40,000 to 1,600,000 nodes and for 25 s, the picture is
+another one. With 64 threads each thread still built 47 to 137 % of the trees that one thread builds alone, and the
+bounds rose from 6,770 to 8,242, from 32,814 to 55,537 and from 3,002 to 36,166. On large graphs the number of
+trees is the limit. A statement about scaling holds for the version it was measured with.
 
 ## A forecast must not decide about a proof that is nearly done
 
@@ -3250,3 +3254,28 @@ Cycle inequalities extend the triangle ones to graphs without triangles. In a pr
 cycles, limited to 3000 steps for each edge, found none on three meshes, and on a fourth the value rose by 1 %. The
 relaxation stood at 9 with a cut of 123 on one of them, far too low for such small gains to matter. Check the value and
 the number of violated inequalities in a small program before building them into the solver.
+
+## Cheaper trees: a rough order, and data that lies together
+
+Any tree gives a valid bound, so the search for it may be sloppy. A priority queue that ignores the 18 lowest bits of
+its floating point keys (3 % of the distance) built more trees in the same time until every node had had two turns.
+
+- On large graphs the mean gap fell from 25.2 to 23.8 % with 16 threads. On a few graphs the bound flattens at a lower
+  value with rough trees. Going back to the exact order once the gain falls off repaired those and lost more elsewhere.
+- Keep the exact order while a forecast is made from the progress. Rough trees start faster or slower than they go on.
+- The search spends its time on random access to node records. The two fields that every arc reads (distance, mark) in
+  an array of their own, and the next nodes fetched ahead, gave 2 to 36 % more trees, all of them the same as before.
+- Compare such variants on the same cores in turn. Without that a prefetch worth 0 to 4 % looked like 25 %.
+
+## A change for speed needs a comparison step by step
+
+One line restored exact distances from rounded keys and also touched entries that were old on purpose. All bounds
+stayed valid, so the correctness gate and the fuzz test passed. The trees were different from the second one on, and
+forecasts and decisions drifted. Seven builds went by before the first 400 trees were compared with those of the old
+code, with the new option off. That comparison took a minute. Do it first.
+
+## Ask what the later phases have ever achieved
+
+On large graphs the phases after the flow bound took 30 to 40 % of the time and had not raised the bound in any of 94
+runs. A table over 1,760 runs, by size, block size and remaining gap, showed where they do help: below 2,000 nodes,
+near trees, for tiny blocks and for small gaps. Elsewhere the flows now keep the time. The logs held this all along.
