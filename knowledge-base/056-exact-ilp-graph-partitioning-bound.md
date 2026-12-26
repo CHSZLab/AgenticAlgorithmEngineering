@@ -3392,3 +3392,56 @@ can be certified, and fall back to it.
 Compilers keep the order of a floating-point sum, also under -O3. Householder and Lanczos loops in double precision ran
 one addition at a time. An explicit dot product with vector types made the whole eigenvalue step 32 % faster at all sizes.
 Do not relax the rules for the whole program if some of its code certifies results with an error analysis.
+
+## A spin barrier needs a counter, not a flag
+
+Several threads waited for a flag while the first one rescaled shared prices. On a busy machine the flag could be set
+again before a waiting thread had seen it cleared. That thread was then missing in the count, everybody waited for ever,
+and only the time limit ended the run. Under overload 40 of 45 runs stood still, without overload almost none, so no
+benchmark had shown it. Let the waiting threads wait for a change of a counter. And run the random tests with several
+threads on too few cores as well: that is the cheapest way to find such faults.
+
+## Fuzz the binary that you ship
+
+A change was tested on random graphs as version b and shipped as version d, after "only a small edit". Let the commit
+script refuse a binary for whose checksum there is no finished test.
+
+## One measured speed does not describe a dense factorization
+
+A proof was planned from the speed of a Cholesky factorization of 6,000 rows. With 16 threads the speed more than doubles
+from 6,000 to 30,000 rows, so the forecast was up to twice too high where it mattered. An old, generous plan had hidden
+this. When the plan became careful, the solver chose a part of the graph although all of it would have fitted, and the
+bound fell from 101,000 to 61,000. Two measurements, at sizes n and 2n, and the model a n^3 + b n^2 stay within about
+12 % for the factorization up to five times the smaller size. Then compare the forecast with the whole step, not only
+with the kernel: filling the matrix and the load by other runs added another 7 to 18 %.
+
+## Parallel kernels leave serial parts behind
+
+After the factorization ran on 14 threads, 10 of 35 s went into filling the matrix, scattering sparse columns and a low
+rank update, all on one thread. Splitting these by rows brought them to 2.4 s. Each entry kept its order of operations, so
+the result could be tested bit for bit against the old code, failing cases included, which the usual random tests were
+too small to reach.
+
+## Plan backwards from the deadline, with every step in it
+
+A proof that ends 0.2 s too late is worth nothing. Several were cut off like this, because a loop before the proof always
+ran for a fixed share of the time and an estimate of 2 s was in no plan. Subtract all steps between the decision and the
+proof, and measure their cost where the same step has already run on a smaller scale. A slightly smaller problem that
+always finishes raised the worst of six runs from 4,000 to 209,000 on one graph. On others the median fell by up to 11 %.
+
+## Check changes of a time plan with all thread counts
+
+A new plan was accepted after sweeps with one thread. With 16 threads the same plan made large graphs worse, since the
+forecast behind it was wrong there. Changes to the time plan need a sample with many threads before they are accepted.
+
+## Look at the partitions before blaming the bound
+
+With many small or tight blocks a multilevel heuristic often returned weak partitions or none that was valid. A local
+search with moves, swaps and random kicks, started from groups of nodes along heavy edges, improved 611 of 830 open
+results within 5 s. Part of the gap that had been worked on from the side of the bound was on the other side.
+
+## A better start can slow a solver down
+
+With a good start solution an integer programming solver did not turn the symmetric solution of the relaxation into a
+basic one, and its simplex ran out of time. Without a start it was optimal in 15 s. Where the solver is called twice, use
+the start in the first call and leave it out in the second.
