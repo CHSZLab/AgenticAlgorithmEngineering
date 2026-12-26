@@ -3322,3 +3322,30 @@ A planted error in a new path to the bound went unnoticed on 260 random clustere
 the optimum there, so a value that was a few percent too high stayed below it. On dense graphs with 8 to 18 nodes the
 relaxation comes within 10 % of the optimum, and a planted error was found within 120 graphs. Compare every certified
 value with the optimum, not only the final answer.
+
+**Enumerate before the first number.** A search over merged groups of nodes looked promising on four graphs. It closed
+163 of 200 claims above the optimum once every small case was enumerated, so its first results were void. Run the
+enumeration, with a planted error, before the first measurement and not after the first success.
+
+## A rule that gives up early can hide the best bound
+
+Prices p on the nodes with p(S) at most half the boundary of S, for every connected set S that fits into a block, give
+the bound sum of p. The phase ended after half a second, because most searches did not finish in 100 steps per node.
+Nobody had asked for its limit. Column generation over enumerated sets put it at about 11,470 on a mesh with 1,000 nodes
+and blocks of 8, where the solver proved 9,818. Compute the limit of a bound offline before you set its time.
+
+Three things brought it there with 16 threads (11,460 after 60 s). All nodes are searched at the same prices, so the work
+splits without coupling. Each node loses only what its own search could not exclude. Nodes leave the search if the
+shortest path to them, with max(0, price - gain) as the length, already exceeds what a set may lose.
+
+Steps and prices compete for the time. If the searches lose far more than the prices still gain, more steps pay and new
+prices do not: one tree went from 5,502 to 6,183. If the loss is still above 1.5 times the relaxation with four times the
+steps, stop. No run beyond that point ever used the phase, and the time was missing elsewhere.
+
+**A rule measured with many threads needs a second measurement with one.** The same stop removed the whole gain with one
+thread, because the sequential search charges its losses differently and improves more slowly.
+
+## Compare a new bound with the full solver first
+
+A linear program over blocks around each node beat the flow bound on every small graph. It was reported as progress.
+The solver has several bounds, though, and their maximum was better in all cases. The baseline is the whole solver.
