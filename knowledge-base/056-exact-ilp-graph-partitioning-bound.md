@@ -3349,3 +3349,46 @@ thread, because the sequential search charges its losses differently and improve
 
 A linear program over blocks around each node beat the flow bound on every small graph. It was reported as progress.
 The solver has several bounds, though, and their maximum was better in all cases. The baseline is the whole solver.
+
+## Separate a weak relaxation from a slow method
+
+The flow bound was poor on graphs with hubs, and the relaxation got the blame. An exact linear program over the same
+trees, solved offline on graphs with 1,000 nodes, showed a different picture: 368 against 291 on one graph, 246 against
+195 on another. The first-order method was the weak part. It loses a condition that the program has, namely that no edge
+is longer than 1. Without that condition the limit was 291, just what the flows reached.
+
+A method that keeps each length below 1, with x = 1 / (1 + exp((1 - load/capacity) / tau)) and a falling tau, came to
+within one percent of the limit in a minute. **Solve the relaxation exactly on a small case before you look for a
+stronger one.**
+
+A short trial decides between the two methods, since meshes and roads gain nothing. Two details of the trial mattered.
+Its stop rule must scale with the size of the graph; waiting a full second cost graphs with 100 nodes 20 % of their time
+to proof. And it should end once its projected value stays below a bound that is already proven.
+
+## A zero that nobody measured
+
+A phase ended after half its time if its bound was still zero. The bound was computed every 25 steps and cut off at zero.
+On graphs with 1,000 nodes the half time could come after 16 to 24 steps: in 81 of 806 runs the zero was the initial
+value and nothing had been computed. In 214 more runs the bound had been computed and was negative, but the code kept
+only the zero. The value below zero tells at the first look what will happen: graphs that gain were already positive, the
+others mostly far below. With a rule on that value the bound rose from 684 to 897 on one graph and from 1,114 to 1,342
+on another.
+
+The sign was a bound that jumped between repeats of the same run. Follow such jumps to the log lines that differ.
+
+## Stop rules must use the time of their own phase
+
+A stall check at 1.5 times the time since the start of a stage looks harmless. When a new step delays the phase by three
+seconds, every later check moves, and the phase ended 12 seconds later without any gain. Measure from its own start.
+
+## Keep the state before a refinement
+
+Triangle inequalities lifted a relaxation by 0.1 %, but the refined state needed a loss of 54 % to become a certificate,
+while the state before needed 5 %. The proof was dropped and the bound fell from 15,600 to 6,200. Keep the last state that
+can be certified, and fall back to it.
+
+## Sums in hot loops are not vectorized by default
+
+Compilers keep the order of a floating-point sum, also under -O3. Householder and Lanczos loops in double precision ran
+one addition at a time. An explicit dot product with vector types made the whole eigenvalue step 32 % faster at all sizes.
+Do not relax the rules for the whole program if some of its code certifies results with an error analysis.
