@@ -3301,7 +3301,10 @@ half of the graph, 64 threads act like one step that is 64 times as large. On so
 five times as many trees as 16 and ended with a lower bound (52 instead of 65 with a cut of 71). All bounds were valid,
 so no test for correctness shows this. Compare the bound over the number of threads, graph by graph.
 Smaller steps from the start repaired these graphs and cost up to a quarter of the bound on the largest ones, where only
-few trees are built and large steps bring them forward.
+few trees are built and large steps bring them forward. What tells the two apart is the progress of the prices: the step
+times the largest load over ln(m). It passed 6 within a second on the first kind and stayed at 0.4 for the whole run on
+the second. With a reduction that follows this measure, the mean gap with 64 threads fell from 23.5 to 21.8 %. A
+reduction from the start gave 22.1 %, one that follows the clock 22.9 %.
 
 ## Plant an error where the test can see it
 
