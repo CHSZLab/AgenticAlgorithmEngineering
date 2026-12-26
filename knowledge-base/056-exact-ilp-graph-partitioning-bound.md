@@ -3306,6 +3306,16 @@ times the largest load over ln(m). It passed 6 within a second on the first kind
 the second. With a reduction that follows this measure, the mean gap with 64 threads fell from 23.5 to 21.8 %. A
 reduction from the start gave 22.1 %, one that follows the clock 22.9 %.
 
+**Measure the gap against a cut from outside.** For a long time the gap was taken against the solver's own best cut, and
+the cuts were compared among its own runs. An independent heuristic with strong settings was 2.3 % better on average and
+up to 17 % on the largest graphs. What showed it was scaling: on one family of meshes the bound divided by the side
+length stayed constant with growing size, the cut did not. A strong heuristic in a process of its own, beside the bound,
+then lowered the mean gap with 16 threads from 23.4 to 22.5 %. It has to replace a thread and not share its core: loops
+that wait for the slowest thread lost up to a fifth of their bound otherwise.
+
+**A search that finds nothing needs a planted case first.** The first test of a new family of inequalities reported no
+violated one. It also did so for a point that violated all of them, because the search had not converged.
+
 ## Plant an error where the test can see it
 
 A planted error in a new path to the bound went unnoticed on 260 random clustered graphs. The relaxation was at half of
