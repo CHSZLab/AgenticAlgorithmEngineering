@@ -3445,3 +3445,33 @@ results within 5 s. Part of the gap that had been worked on from the side of the
 With a good start solution an integer programming solver did not turn the symmetric solution of the relaxation into a
 basic one, and its simplex ran out of time. Without a start it was optimal in 15 s. Where the solver is called twice, use
 the start in the first call and leave it out in the second.
+
+## Pay the reserve of a numerical proof only once
+
+A rounded proof gives away some of its bound so that it does not fail, here 1.5 times what the estimate asks for. If time
+is left after it has succeeded, prove the same state again with 1.1 times. A failure costs nothing, since the first bound
+is safe. On social graphs with 100,000 nodes this gave about 1 percent.
+
+## Do not stack experiments on an undecided one
+
+Four versions were built on a candidate before its last sweep had run. Two of them fell, and the other two had to be
+rebuilt. Finish every measurement that a decision needs before the next experiment gets the machine.
+
+## Test a rule at the moments at which the solver asks it
+
+A forecast was checked offline at 8 to 25 percent of the time and looked safe. The solver asked it once, after 1 to 3
+percent, where it was far too low, and the rule never fired in a sweep. Count how often a rule fires before reading a
+neutral result as harmless.
+
+## Selected graphs give an upper bound for a repair
+
+A repair was made for the graphs on which a phase fails. Measured on just these, under the conditions of the sweep, it
+gained at most 0.2 percent, so no sweep of the whole set was needed to discard it. Earlier single runs with fewer threads
+had promised up to 6 percent.
+
+## A proof at the time limit is a coin with a bias
+
+One proof that ended at the limit was lost in both repeats, although none of the changed code ran there. It looked like
+scatter. In 116 runs of each version it succeeded 67 and 41 times: a local search that stops by the clock handed another
+start to the next phase. Repeat such cases often and with the cores swapped, and repeat all other proofs near the limit
+as well. Those showed no loss (129 against 127 of 132).
