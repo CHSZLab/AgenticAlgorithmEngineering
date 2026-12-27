@@ -3475,3 +3475,21 @@ One proof that ended at the limit was lost in both repeats, although none of the
 scatter. In 116 runs of each version it succeeded 67 and 41 times: a local search that stops by the clock handed another
 start to the next phase. Repeat such cases often and with the cores swapped, and repeat all other proofs near the limit
 as well. Those showed no loss (129 against 127 of 132).
+
+## Two bounds on a split of the weights: run the full control first
+
+Weights w = a + b give the bound flows(a) + vectors(b), and moving weight to the method with the longer edges improves
+the split. On a dense social network this raised the provable value by 9 percent over the better single bound. With
+triangle inequalities, which the solver had already, the vectors alone were better than any split. The control must have
+everything that the solver has.
+
+## A relaxation that is still falling looks like a gain
+
+Values of a low-rank relaxation after 20 to 60 s were up to 60 percent above the converged ones on a graph with small
+dense clusters. A gain of 14 percent there was none. Compare what can be proven, not the current value.
+
+## A method that takes threads must not judge the one it took them from
+
+When one bound got all threads, the other one ran on a single thread, and its progress was then used to forecast where it
+would end. The forecast was far too low, the good method was stopped for good, and the bound fell to less than half.
+Either measure before the threads move, or let the starved method go on with all threads afterwards.
