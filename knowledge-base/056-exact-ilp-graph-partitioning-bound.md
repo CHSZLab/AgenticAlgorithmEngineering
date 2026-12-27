@@ -3493,3 +3493,46 @@ dense clusters. A gain of 14 percent there was none. Compare what can be proven,
 When one bound got all threads, the other one ran on a single thread, and its progress was then used to forecast where it
 would end. The forecast was far too low, the good method was stopped for good, and the bound fell to less than half.
 Either measure before the threads move, or let the starved method go on with all threads afterwards.
+
+## Constraints on pairs that the factorization stores anyway are free
+
+A relaxation with unit vectors on a sparse graph can take new inequalities as edge weights, but each new edge may cost
+fill in the certificate. Eliminating the middle node of a path links its two ends, and the dense rest at the end of the
+elimination is full. So many pairs without an edge already have a place in the factor. Inequalities on only these pairs
+left the cost of a proof unchanged. On random graphs with 100000 nodes and 2 to 16 blocks the bound rose by 2 to 11 %,
+on most social graphs by 1 to 5 %. One family with 16 blocks lost 2 to 3 %, since its millions of triangles did not settle in
+time. Pairs outside the pattern gave more on small prototypes, but the proof took four times
+the work. On graphs with 100 nodes, inequalities over paths of two edges had nearly all of what all triples can give,
+those over triangles of the graph little: random graphs have hardly any triangles.
+
+Three rules came from failed versions:
+
+- **Bring in new constraints when the old ones have settled.** At the start the steps are large, and the many new
+  multipliers threw the solution off; one bound fell below zero.
+- **Bring them in only if there is time for them to settle, too.** Added late, they raised the relaxation by 3 % and
+  the loss of the certificate from 0.2 to 10 %.
+- **Do not cap a list in the order of the nodes.** The cap cut off the old, useful triangles in favour of new pairs.
+
+## Compare certificates, not bounds
+
+A test that compared the certified bound with the optimum missed a planted error in the matrix of the certificate,
+because the relaxation is too far below the optimum for a small error to cross it. The same test found it in 194 cases
+as soon as it rebuilt the full matrix and checked that it is positive semidefinite. A sparse elimination can also pass
+over an entry for which its plan has no place, without a word. Refuse the proof in that case.
+
+## A phase that prints nothing did not run
+
+On four of ten test graphs a new method showed no gain. There was no line of it in the log at all. The test before its
+start compared the number of nodes with the weight limit of a block. With unit weights the two agree, and on graphs
+with node weights and few blocks the phase had been switched off since it was written, in a tenth of all test runs.
+Count for every phase in how many runs of a sweep it was entered, by class and by kind of weights, before judging it.
+A rule that looks harmless can close a method almost completely: another start condition let the new inequalities
+run on 2 of 76 graphs of middle size, and the sweep simply read "neutral".
+
+## Compare with everything that is proven, not with one method
+
+A new method took nearly all threads when its estimate was well above the bound of the flows. But that bound was read
+half a second after their start, and stronger bounds from two other methods, already proven, were not looked at. On
+graphs of middle size 10 of 18 such attempts ended without any proof. Repairing the comparison uncovered a second fault:
+the choice between two variants of the flows had only been right because the weaker one was starved at that moment. A
+wrong decision can hold another one in place, so test a repaired rule on all classes.
