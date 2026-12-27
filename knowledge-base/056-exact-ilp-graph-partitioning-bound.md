@@ -3554,3 +3554,45 @@ The last one was no fault of the change, but it moves the aggregate by half a po
 smaller effects, so it is worth removing: a failed certificate is now tried again at the same point with four times
 the loss, which is much cheaper than further rounds. A small set of the runs that lost is good for checking a repair. It
 is no basis for a decision, which needs the full sets again.
+
+## Ask which constraints are missing before adding any
+
+More time hardly helped any more: four times the budget raised the bounds by 1 to 4 % at gaps of 15 to 49 %. So the
+relaxation was the limit, not the method. An ablation on graphs with 1000 nodes, where the full relaxation can be
+solved, showed what was missing, and it differs by class. Social and community graphs need nonnegative products for
+pairs that are far apart (637 without them, 2795 with them, 2815 with everything). Random graphs need triangle
+inequalities on pairs at distance three. The ablation took less time than one sweep over the test set.
+
+## A few sets can stand for millions of pairs
+
+Nonnegativity of all pairs of vectors is too much to store on large graphs. But if it holds, then for every set S and
+node i in S the weight of S that shares a block with i is at most the weight limit. Take S as all nodes with a
+positive product with some node a. If many products outside of S are negative, this constraint is violated, and one
+set covers all of them at once.
+
+- 16 sets, chosen greedily by violation among random centres, raised the proven bounds of four real social networks by 3 to 12 %,
+  in both of two repeats. They add a term of low rank, so the sparse factorization of the certificate stays as cheap as before.
+- They do nothing where the vectors have hardly any negative products, and nothing if the solver has no time to settle.
+- On three graphs where they help, the first four sets already lifted the relaxation by 6 to 20 %. On two where they do
+  not, the first four brought nothing and the later ones were taken back as well.
+
+## A stronger bound can take time from a better one
+
+The better relaxation made one phase run longer, and on some graphs another method would have won with that time: two
+bounds fell by 5 and 10 %. The cure was no time limit but a forecast. Before each further proof, extend the progress of the
+rival to the end of the budget with all threads, and stop if it passes the most that this phase can reach. In the
+first full sweep the rule acted on 3 of 44 graphs, and all three got a better bound than with the longer phase. The two
+losses were gone.
+
+## Force the new path in a fuzz build
+
+A new phase for large graphs passed 420 random graphs without an error, and the logs showed why: none of them had entered
+it. A second build, in which all conditions for the phase are replaced by true, entered it in 333 of 450 runs. It
+crashed at first, because it also skipped a check that the regular build relies on. So a forced build
+needs the preconditions of the phase, and only the rules about whether it is worthwhile may go.
+
+## A generalization can slow down the ordinary case
+
+Sets of any shape need a list of set numbers per node instead of a loop from 0. The results without new sets were identical
+to the last digit, and the rounds were 5 % slower on every graph. Only the count of rounds per second in
+the logs of runs that never used the feature showed it. A separate loop for the ordinary case got back more than half.
