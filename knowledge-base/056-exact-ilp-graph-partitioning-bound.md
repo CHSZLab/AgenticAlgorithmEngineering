@@ -3536,3 +3536,21 @@ half a second after their start, and stronger bounds from two other methods, alr
 graphs of middle size 10 of 18 such attempts ended without any proof. Repairing the comparison uncovered a second fault:
 the choice between two variants of the flows had only been right because the weaker one was starved at that moment. A
 wrong decision can hold another one in place, so test a repaired rule on all classes.
+
+## A rule depends on when its input is read
+
+A test compared the relaxation with three times the bound of the flows, read before a serial search of 10 to 20 s.
+Then the flows got their threads back during this search, which is right, and they passed the threshold meanwhile. The
+rule itself was unchanged, but it now refused the inequalities on a graph where they had been worth 10 percent of the
+bound. After a change of the schedule, look up every later rule that reads a value the schedule changes, and decide for
+each whether it wants the old or the new value.
+
+## Look at the runs behind an aggregate that got worse
+
+Three times a sweep over 44 large runs came out worse by up to one point, although about 40 runs were level or
+better. Two or three runs carried it, each with a cause of its own in the log: a rule that read its input later, a
+start condition that was too strict, and a proof that fails by chance in every version. The first was repaired.
+The last one was no fault of the change, but it moves the aggregate by half a point in either direction and hides
+smaller effects, so it is worth removing: a failed certificate is now tried again at the same point with four times
+the loss, which is much cheaper than further rounds. A small set of the runs that lost is good for checking a repair. It
+is no basis for a decision, which needs the full sets again.
