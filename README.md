@@ -51,6 +51,13 @@ The full report of the KaHIP `kaffpa` session: 122 experiments, 69 hypotheses (4
 
 ## What's New
 
+**Version 1.18 (2026-12-28)**
+
+- **Hooks:** the agent can run your own commands at five events of the loop, for example to send a notification when an experiment ends (see [Hooks](AAE.md#hooks)).
+- **Assertions:** checking the agreed assertions is now a step of its own in the loop, after the commit and before the benchmark.
+- **Report:** now also runs on Python versions before 3.12; code is set in Inconsolata, and common Unicode characters in diffs are shown as ASCII instead of `?`.
+- **Knowledge base:** eight new entries (056 to 063) and an update of entry 052.
+
 **Version 1.17 (2026-12-13)**
 
 - **Plugin directory edition:** states commands as instructions and names the repository instead of linking it, as the plugin directory requires; it no longer ships its own README. The skill's steps are unchanged.
