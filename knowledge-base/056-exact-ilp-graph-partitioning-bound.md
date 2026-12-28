@@ -3674,3 +3674,18 @@ Triangles at distance three looked worthless at 10,000 nodes, although they gave
 triangles were far from converged: the step had been tuned for large graphs with few rounds. With momentum 0.9 on the prices
 the relaxation reached after 10 s what it had not reached after 40 s on random and community graphs. Measure the value
 over time before judging a family of constraints by it.
+
+Two corrections from the test inside the solver. First, the value during the price steps is partly transient, since the
+vectors lag behind the prices. Freeze the prices, let the vectors settle and compare then: 4,355 became 4,289, and only the
+second value can be proven. The gain of momentum survived this (provable 12,370 to 13,120 after 40 s on a random graph with
+10,000 nodes). Second, constant momentum multiplies the step by ten from the first round on, and a large graph with few
+rounds lost 13 % of its bound. Averaging the violations over the last 1 to 10 rounds, with a weight of 30 / round for the
+new one but at least 0.1, keeps the effective step constant. That gave 4 % on 13 mid-size graphs, up to 18 % on matrices, and
+no graph lost more than 1 %.
+
+## Plant errors of several sizes
+
+An enumeration check on small graphs passed the new code, and also a version that forgot 30 or 60 % of a price. Only when all
+of it was missing did wrong bounds appear. On small graphs the relaxation has so much slack that it hides moderate errors.
+Plant several errors of different size and kind, and state what the check can see. Here it backs up a written argument for
+each term, and does not replace one.
