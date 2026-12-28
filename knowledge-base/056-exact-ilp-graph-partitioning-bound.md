@@ -3596,3 +3596,51 @@ needs the preconditions of the phase, and only the rules about whether it is wor
 Sets of any shape need a list of set numbers per node instead of a loop from 0. The results without new sets were identical
 to the last digit, and the rounds were 5 % slower on every graph. Only the count of rounds per second in
 the logs of runs that never used the feature showed it. A separate loop for the ordinary case got back more than half.
+
+## Contract clusters that pay for their contraction
+
+A cluster that is expensive to cut can be contracted for a lower bound, although an optimal partition may cut it. Round
+an optimal partition: each cluster takes the block of one of its nodes, chosen at random. If the edges inside cover the
+expected new cut edges and a price for the weight that moves, the bound of the contracted graph holds for the original
+one, less a term that the price limits. The condition is that a difference of two Laplacians is positive semidefinite, one
+Cholesky factorization per cluster. Three details decided about its use:
+
+- Choose the node in proportion to what its edges have to spare. With equal chances 20 of 40 clusters paid, so 38 did.
+- The price bounds the multipliers of the weight constraints. Clusters of 12 nodes could pay enough. Clusters of 1,000
+  nodes with 86 % of their edges inside paid a third of what a useful bound needs, and peeling off weak nodes did not
+  help: they pay as a whole or not at all.
+- On graphs of small dense communities the bounds rose by 4 to 33 %. No real graph of the benchmark shrank to half.
+
+## A planted error must be able to show
+
+The check by enumeration did not find an error that was planted in the penalty term. The term never became
+active, since a limit elsewhere kept the multipliers small. With that limit switched off, the same error gave wrong
+bounds on 23 graphs. If a planted error stays hidden, find out why before trusting the check.
+
+## Two values are not a trend
+
+A graph gave a bound that was 12 % lower in all four runs of a new version and in one of six runs of older ones, so the new
+version was blamed. Its code did not act on that graph. The old version gave the low value in five of seven new runs. The
+result had two values, chosen by a close race between two methods early in the run. Compare the logs of a good and a bad
+run of the same version first; more runs only tell how often each value comes.
+
+## Every rule that judges progress must know who yields
+
+One bound ran beside another and took threads from it, but one of the two rivals ignored that, so both ran on the same
+cores and the proof failed. Letting it yield took three attempts. In the first it also yielded during its short trial and lost
+that. In the second it looked stalled while it had one thread, and the rule for stalled methods ended the whole phase.
+Trials need all threads, and tests for a standstill must not count time in which the method yielded.
+
+## Pin tests to whole cache groups
+
+Twelve threads pinned to twelve free cores gave results that differed by 15 %. Up to eleven runnable threads shared six
+cores and the scheduler did not spread them. The cores were one and a half cache groups; whole groups showed no such effect.
+Log the processor time of every run and compare it between repeats: it finds this, and runs that were starved by another
+test on the same cores.
+
+## Ablate the constraints on a small instance, then ask what the large one uses
+
+On random graphs with 1,000 nodes the relaxation without triangle constraints was worth 449, with all of them 551, and
+with only those on paths of two edges 548. So one simple type carried 97 % of the gain with a third of the constraints. The
+solver for large graphs had this type, but took only the pairs that fit into the factorization of the plain graph, a
+third of the violated ones, and none at all on mid-size graphs because of a rule about the rival.
