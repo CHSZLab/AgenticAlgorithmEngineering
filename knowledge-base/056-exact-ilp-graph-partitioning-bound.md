@@ -3644,3 +3644,33 @@ On random graphs with 1,000 nodes the relaxation without triangle constraints wa
 with only those on paths of two edges 548. So one simple type carried 97 % of the gain with a third of the constraints. The
 solver for large graphs had this type, but took only the pairs that fit into the factorization of the plain graph, a
 third of the violated ones, and none at all on mid-size graphs because of a rule about the rival.
+
+What came of it: with all violated pairs, and a new elimination order for them, random graphs with 10,000 nodes went from a
+gap of 29.6 to 27.8 %, and community graphs with 100,000 nodes from 27.2 to 24.8 %. At 100,000 nodes on plain random graphs
+it does not pay: 2.3 % more in the relaxation for a proof that costs 5.6 times as much. So the rule asks for the price of
+the proof first.
+
+## Look for the size at which parallel code starts
+
+Two graphs from the same generator had 99,588 and 100,080 arcs. The first one reached its bound, the second one never did,
+whatever was tuned. The parallel rounds of the vector method start at 100,000 arcs. In a parallel round all nodes of a chunk
+see the old vectors, and two neighbours that depend mainly on each other then swap their vectors for ever. Chunks of
+consecutive node numbers make this common, since neighbours often have close numbers. Dealing the nodes to 64 chunks so that
+few neighbours share one cured it: of 47 graphs, 13 were more than 2 % off before and 5 after, at the same time per round.
+A repair for pairs that dominate each other cured the twin but not the meshes.
+When one of two similar inputs fails, compare their sizes with the thresholds in the code first.
+
+## Small instances can flatter a new inequality
+
+Block inequalities (a row of the relaxation summed over any set of nodes is at most the block size times the distance) raised
+the semidefinite value of random graphs with 160 to 240 nodes by 5 to 8 % for 16 blocks. Two controls ended that idea. The
+full solver was already as good on the same small graphs, and at 10,000 nodes with the same block size the relaxation was
+34 to 58 % below the flow bound that the solver has anyway. Before building an inequality into a method, check at real size
+that this method is the one that gives the bound there.
+
+## Prices that creep need momentum, not another family of constraints
+
+Triangles at distance three looked worthless at 10,000 nodes, although they gave 6 to 10 % on small graphs. The prices of the
+triangles were far from converged: the step had been tuned for large graphs with few rounds. With momentum 0.9 on the prices
+the relaxation reached after 10 s what it had not reached after 40 s on random and community graphs. Measure the value
+over time before judging a family of constraints by it.
