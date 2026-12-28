@@ -39,9 +39,13 @@ Score: geometric mean over instances, metrics and feature sets of the query time
 
    Step by step on the filter: 0.913, 0.866, 0.828. In the benchmark, unpacking came out at 0.836 over all 36 configs (worst 0.881). Query time was 0.9995 and paths were exactly identical. A variant that fused the mapping without the local stack was 1.6% slower *in the query*, whose code it didn't touch: placement again.
 
+10. **Huge pages for the unpacking arrays (-4% unpacking, -6% on Europe).** Hardware counters showed about 665 4K-page TLB reloads per query during unpacking alone on a 3M-node graph; the unpacking entries (8 bytes per CCH arc) are read at random positions. A `MADV_HUGEPAGE` hint before the first write, only in the sequential builds that the query programs use (separate `#[cfg]` statements, so the parallel customization binary stayed instruction-identical), gave unpacking 0.961 over 36 configs at query 0.997. Hinting the CCH tail array as well made *queries* 1.8% slower (placement), so it was left out. No effect below 2 MiB arrays, as expected.
+
+11. **Compact in place when the new index can never pass the old one (memory-only, Europe peak -10.9%).** The perfect rebuild keeps a subset of the arcs in the same order, so a kept arc's new id is at most its old id. Writing the perfect unpacking entries into the basic array at the new id, then truncating, is safe if each old entry is read only during its own visit, before that visit's write. That removed two full-size arrays from the rebuild peak.
+
 ## Experiment Data
 
-Score = geomean of query time vs baseline unless marked "vs best". Non-Europe numbers are from 3 rounds; the keeps include Europe and 5 rounds. Result after exp 010: 0.666 of the baseline query time (Europe included), unpacking 0.79, customization unchanged. After exp 024: 0.575 (36 configs incl. Europe), unpacking about 0.79. After exp 037: 0.537. Exps 040-046 were memory-only (query score unchanged at about 0.538). After exp 048: unpacking 0.676 of the baseline.
+Score = geomean of query time vs baseline unless marked "vs best". Non-Europe numbers are from 3 rounds; the keeps include Europe and 5 rounds. Result after exp 010: 0.666 of the baseline query time (Europe included), unpacking 0.79, customization unchanged. After exp 024: 0.575 (36 configs incl. Europe), unpacking about 0.79. After exp 037: 0.537. After exp 053 (full 36-config, 5-round re-measurement): 0.538 measured, unpacking 0.650. Exps 040-046 were memory-only (query score unchanged at about 0.538). After exp 048: unpacking 0.676 of the baseline.
 
 | Exp | Change | Score vs baseline | Status |
 |-----|--------|-------------------|--------|
@@ -90,6 +94,16 @@ Score = geomean of query time vs baseline unless marked "vs best". Non-Europe nu
 | 047 | distance-only slots, parents rebuilt during unpacking | - | skip by estimate (see below) |
 | 048 | unpacking: ids mapped while emitting, local stack, prefetch | unpacking 0.836 vs best, query 0.9995 | keep (secondary target) |
 | 049 | unpacking: the two path halves in alternation | unpacking 1.05-1.34 vs best (filter) | discard |
+| 050 | unpacking: segment direction known structurally (no tail, no compare) | unpacking 1.025, query 1.021 vs best (filter) | discard |
+| 051 | unpacking: path vector reserved from the hierarchical path length | unpacking 0.995 vs best (filter) | discard (not below the A/A bar) |
+| 052 | huge-page hints for the unpacking arrays (sequential builds) | unpacking 0.961, query 0.997 vs best | keep (secondary target) |
+| 053 | memory-only: perfect unpacking entries compacted in place | query 1.0008 vs best | keep: Europe live peak -10.9% |
+| 054 | bounds-check consolidation in the one-sided walk (6 -> 3 checks per node) | 0.997 vs best (filter, 0.978-1.007 per config) | discard |
+| 055 | fused relaxation of a node and its tree parent | 1.17-1.18x (basic-only prototype) | discard (see below) |
+| 056 | prefetch first_out/head/weight of ancestors 2-3 ahead | 1.019 vs best (filter) | discard |
+| 057 | memory-only: rank bitvector for new arc ids, perfect weights compacted in place | query 1.017-1.018 on two configs | discard: Europe peak only -2.4%, queries slower (placement) |
+| 058 | control speculation: next node = node+1 on a predicted branch | 1.076 vs best (filter) | discard |
+| 059 | arc loop unrolled by 2 (both slot loads before the stores) | 1.13-1.16 vs best (filter) | discard |
 
 ## What Didn't Work
 
@@ -109,6 +123,11 @@ Score = geomean of query time vs baseline unless marked "vs best". Non-Europe nu
 
 - **Dropping the parent edge from the relaxation and rebuilding parents at unpacking time (exp 047, estimated, not run).** A probe without the parent store saved 7-10% of query time, which is the upper bound. But every benchmark query also unpacks, and unpacking took 2.4-8.7x the query time. Rebuilding the 14-18 hierarchical parents of a path, with exactly the same tie rule, means checking 510-770 visited candidate tails per query (a slot load plus a search of each tail's arcs). That costs more than the saving. An inverted graph would help only basic customization (perfect customization renumbers arcs) and would add live memory. Weigh a change against the whole request, not just the scored part, once the owner gates the other part.
 - **Unpacking the two halves of the path in alternation (exp 049).** The idea was more memory-level parallelism from two independent depth-first streams. As a closure the step was not inlined: +38% instructions, unpacking 1.34x. Inlined, it was still 1.05-1.13x slower: +12% instructions and +16% branch misses. Alternating two streams scrambles the history the predictor uses for the leaf-or-shortcut branch, and the prefetch already covered most of the latency.
+
+- **Fusing a node's relaxation with its parent's (exp 055).** A cheap count came first. Basic customization: 97-98% of a walked node's arcs share their head with the parent's arcs, and no arc is only in the node (the chordal subset property). Perfect customization: 77-83%, with several node-only arcs per pair. So the prototype was built for basic only: scan the parent's arcs once, apply the node's candidate first on a shared slot (same order per slot, so parents and statistics stay identical). It was correct but 1.17-1.18x slower in the best of three code-generation variants (the first two were 1.4-1.8x because of stack spills). The merge compare and branch cost as many instructions as the saved slot loads and stores, and the loop is not load/store bound (IPC 2.7).
+- **Latency tricks on the tree walk (exps 056, 058).** Prefetching the first_out, head and weight lines of the ancestors two or three steps ahead: 1.9% slower. Breaking the data dependency on the next node with a predicted branch (the parent is node+1 in 92-99% of the steps after the heavy-last relabeling): 7.6% slower, with 68 extra branch misses per query instead of the ~14 the hit rate predicts. LLVM folds `if p == v+1 { v+1 } else { p }` back into `p`. Even with an asm barrier it passed the loaded register to the barrier, so `v+1` had to be computed inside the asm. Neither helped because the parent load resolves while the node's arcs are being relaxed: it was never on the critical path.
+- **Unrolling or software-pipelining the arc loop (exp 059).** Loading both slots of two arcs before the stores, with duplicate heads handled so the code stays correct for any graph: 1.13-1.16x slower. The simple loop is already overlapped by the out-of-order core, and the extra compare costs more than it saves.
+- **Where the meet phase stands.** Above the first common ancestor the walk holds 22-38% of the arcs but only about 15% of the walk cycles: the top of the tree is hot in cache. Even a 4% gain there would only just reach the filter threshold.
 
 ## Pitfalls in Measuring Peak Memory
 
@@ -131,6 +150,8 @@ Memory-only changes are risky under a strict "not slower" rule (exp 020). Narrow
 
 Bisect memory changes one commit per item, and run the customization gate for every item that touches construction or customization. The same exact-size idea later passed (exp 040) when it was restricted to the sequential rebuild that the query programs use: that path builds the arrays by pushing, so reserving the counted number of kept arcs costs one pass over the per-arc modified flags and removes the full-size over-reservation, while the parallel path, which writes into pre-sized arrays from many threads, kept full size plus truncate.
 
+**A memory saving that slows queries fails the gate, even when the cause is placement (exp 057).** Taking the perfect rebuild's new arc ids from a rank bitvector (about m/8 + m/16 bytes) let the perfect weights also be compacted in place. It was correct, with the customization and no-perfect binaries instruction-identical, but the Europe peak fell only 2.4%: the peak moved to the steady query phase. Meanwhile a 3M-node graph and Europe got 1.7-1.8% slower in all rounds, with identical query code and hot-loop alignment, and 11% more 4K-page TLB misses. A trace of that variant shows that, once the rebuild transient is gone, the peak is the essential data (input graph, CCH, perfect graph, unpacking arrays, query slots). So at most about 330 MB (2.4%) of headroom was left above that floor.
+
 ## Benchmarking Notes
 
 - **Cheap filter first.** A filter tool that customizes once and repeats a smaller set of queries on three instances predicted the benchmark ratio within a few percent for all large effects. Filter gains below about 0.6% were not worth a multi-hour benchmark.
@@ -139,6 +160,8 @@ Bisect memory changes one commit per item, and run the customization gate for ev
 - **Runner calls inside a tool timeout.** A chunk budget plus one long batch must stay well inside the timeout of the shell that runs it; a killed runner left an orphaned job and a stale in-progress marker. Size the budget by the longest batch, and run the overlap check after any incident.
 - **Parallel benchmark mode.** Run the variants of one config concurrently, pinned to cores in different L3 domains, rotate core assignment by round, and take ratios within each concurrent group. This reproduced the sequential best-vs-baseline ratio (0.834 parallel vs 0.835 sequential) at several times the throughput. The noise bar was raised from 0.5% to 0.6%.
 - **Detecting other load on a shared machine: don't use `ps %CPU` or the load average.** `ps %CPU` is CPU time divided by the process's lifetime, so a long job that is now stopped (state `T`) still shows a high value, and the load average mixes run queues and uninterruptible waits. Both pointed at a stopped process that used no CPU. Sample per-core busy time from `/proc/stat` deltas (benchmark cores, their SMT siblings, and the rest of the machine) before and during each job, flag a record when a core it depends on was busy, rerun it (at most a few times), and log the state of any known foreign long job per chunk. Describe an unexplained disturbance as unexplained unless your own measurements show its source.
+- **Noise refresh after many experiments.** A full re-measurement of the best against the baseline, which also replaces estimated scores, doubles as an A/A check across runs. The same baseline binary measured in two runs a day apart differed by 1.0016 (query, per config 0.997-1.007) and 1.0028 (unpacking, 0.987-1.012). That supported the per-config bar of 1.015.
+- **Count before building.** A cheap mode in the filter tool that walks the elimination tree for random queries and counts the structure an idea depends on (shared heads of node and parent, matched/unmatched switches, parent == node+1, one-sided vs meet-phase arcs) separated the promising cases from the hopeless ones in seconds. It does not replace the prototype: exp 055 passed the count and still lost.
 - **Verify equal-length path changes, not just distances.** When a change may pick a different shortest path among ties (e.g. a node relabeling), a checker that confirms each differing path is a connected chain of original arcs whose weights sum to the reference distance turns "paths differ" from a blocker into a counted, verified result.
 
 ## Environment
