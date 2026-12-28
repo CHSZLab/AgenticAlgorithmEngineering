@@ -114,7 +114,7 @@ The agent derives these from its understanding of the code. Examples:
 - "The sorted output must be a permutation of the input."
 - "The loss must be finite and non-negative after every training step."
 
-Present the assertions to the user for confirmation during setup. The user may add, modify, or remove assertions. Once agreed upon, verify them after every implementation, before running the full benchmark. If an assertion fails, the change is incorrect; discard it immediately without benchmarking: reset to the previous best and continue at Evaluate (loop step 8) with status `crash`, so it still fires `on_experiment_end`.
+Present the assertions to the user for confirmation during setup. The user may add, modify, or remove assertions. Once agreed upon, verify them after every change is committed, before running the full benchmark (loop step 6). If an assertion fails, the change is incorrect; discard it immediately without benchmarking: reset to the previous best and continue at the last point of Evaluate (loop step 9) with status `crash`, so it still fires `on_experiment_end`.
 
 Assertions are distinct from the benchmark metric. The metric measures performance; assertions guard correctness. A change that improves the metric but violates an assertion is always discarded.
 
@@ -283,12 +283,12 @@ Hooks run the user's own commands at events of the loop, for example to send a n
 | Event | Fires | Additional variables |
 |---|---|---|
 | `on_experiment_start` | after loop step 3 (Analyze), before the change is implemented | `AAE_HYPOTHESIS` |
-| `on_experiment_end` | after loop step 8 (Evaluate), before logging, once for every experiment that started, crashed ones included | `AAE_STATUS` (the `meta.json` status: `baseline`, `keep`, `discard`, or `crash`; the baseline is `baseline` here although `results.tsv` logs it as `keep`), `AAE_METRIC` (`0.000000` for crashes) |
-| `on_report_built` | after every successful report rebuild, in loop step 11 or later; a failed build fires `on_error` instead | none |
+| `on_experiment_end` | after loop step 9 (Evaluate), before logging, once for every experiment that started, crashed ones included | `AAE_STATUS` (the `meta.json` status: `baseline`, `keep`, `discard`, or `crash`; the baseline is `baseline` here although `results.tsv` logs it as `keep`), `AAE_METRIC` (`0.000000` for crashes) |
+| `on_report_built` | after every successful report rebuild, in loop step 12 or later; a failed build fires `on_error` instead | none |
 | `on_session_end` | when the session ends on its own because the session budget (the experiment count or session time the user supplied) is used up or a blocker stops it; see [Operational Rules](#operational-rules) | `AAE_REASON` (`budget` or `blocker`), `AAE_BEST_COMMIT` (empty if no experiment was evaluated) |
 | `on_error` | when a step fails and the session carries on (report build, knowledge-base contribution, a git command, resuming a session), and first when a blocker stops the session | `AAE_ERROR_STATE` (`setup`, `commit`, `experiment`, `evaluate`, `report`, or `contribute`), `AAE_ERROR` (one line), `AAE_ERROR_LOG` (path of the relevant log, if any) |
 
-`AAE_ERROR_STATE` names where the failure happened: `setup` (resuming a session from `report/session.json`), `commit` (loop step 5), `experiment` (steps 6 and 7, e.g. the benchmark cannot start), `evaluate` (step 8, e.g. a failed reset or patch export), `report` (step 11), or `contribute` (step 12). A blocker in any other step uses the next state in this list, and `report` for steps 9 and 10. A crashed experiment is not an error: it ends in `on_experiment_end` with status `crash`. A failing hook never fires `on_error`.
+`AAE_ERROR_STATE` names where the failure happened: `setup` (resuming a session from `report/session.json`), `commit` (loop step 5), `experiment` (steps 7 and 8, e.g. the benchmark cannot start), `evaluate` (step 9, e.g. a failed reset or patch export), `report` (step 12), or `contribute` (step 13). A blocker in any other step uses the next state in this list, and `report` for steps 10 and 11. A crashed experiment is not an error: it ends in `on_experiment_end` with status `crash`. A failing hook never fires `on_error`.
 
 **Variables.** Every hook gets these environment variables, plus the additional ones of its event: `AAE_EVENT` (the event name), `AAE_EXP` (the current experiment number, e.g. `007`; `000` before the first experiment), `AAE_COMMIT` (the experiment's commit as recorded in `meta.json`, not the branch head after a discard reset; the current head of the branch where no experiment commit exists, such as at `on_experiment_start` or after a failed commit), and `AAE_REPORT_DIR` (the absolute path of `report/`). A variable without a value is set to the empty string. Hooks read everything else from `report/experiments/NNN/meta.json` and `report/session.json`: at `on_experiment_end`, `meta.json` holds the status, metric, measurements, and verdict; the reflection follows by `on_report_built`.
 
@@ -309,18 +309,19 @@ LOOP FOREVER (DO NOT STOP EVER):
 3. **Analyze**: Predict the expected outcome and assess whether the experiment is worth running. If it is, fire `on_experiment_start` (see [Hooks](#hooks)); otherwise go back to step 2 without firing.
 4. **Implement**: Modify the target file(s) according to the hypothesis.
 5. **Commit**: commit the change, with the hypothesis in the commit message. Save the change and the prediction for the report: the commit with its diff as `report/experiments/NNN/change.patch` and the first half of `meta.json` (see [Experiment Report](#experiment-report)).
-6. **Experiment**: Run the benchmark `<run_command>` with all of its output redirected to `run.log` (do NOT use tee or let output flood your context).
-7. **Measure**: Extract results: the line starting with `<metric>:` in `run.log`.
-8. **Evaluate**:
+6. **Check assertions**: Verify every agreed assertion (see [Assertions](#assertions)) on the committed change. If one fails, skip the benchmark, reset the branch back to the previous best, and continue at the last point of step 9 with status `crash`; name the failed assertion in the verdict of `meta.json`.
+7. **Experiment**: Run the benchmark `<run_command>` with all of its output redirected to `run.log` (do NOT use tee or let output flood your context).
+8. **Measure**: Extract results: the line starting with `<metric>:` in `run.log`.
+9. **Evaluate**:
    - If there is no such line, the run crashed. Read the last 50 lines of `run.log` to find the error. Attempt a fix if trivial; otherwise give up on this hypothesis.
    - If the metric improved: keep the commit, advance the branch, and export it as the next numbered patch in `patches/` (see [Patches](#patches)).
    - If the metric is equal or worse: reset the branch back to the previous best.
    - Then add the status, metric, measurements, and verdict to `meta.json` and fire `on_experiment_end`, once for every outcome, crashes included.
-9. **Log**: Record the result in `results.tsv`.
-10. **Reflect**: What did this result tell you? Update your model. Did it confirm, refute, or refine your hypothesis? Use induction from accumulated results to generate the next hypothesis.
-11. **Report** (mandatory, every experiment): Complete `report/experiments/NNN/meta.json` with the reflection and anything still missing, then rebuild the report (see [Experiment Report](#experiment-report)). Then fire `on_report_built` if the build succeeded, or `on_error` if it failed.
-12. **Contribute** (every 10 experiments): If `kb_contributions` is `true` in `report/session.json` and the experiment number is a multiple of 10 (`010`, `020`, ...), write or update `report/kb-entry.md` (see [Contributing Back](#contributing-back)). Do not ask the user; permission was given in setup. If it is `false` or missing, skip this step.
-13. **Go to 1**.
+10. **Log**: Record the result in `results.tsv`.
+11. **Reflect**: What did this result tell you? Update your model. Did it confirm, refute, or refine your hypothesis? Use induction from accumulated results to generate the next hypothesis.
+12. **Report** (mandatory, every experiment): Complete `report/experiments/NNN/meta.json` with the reflection and anything still missing, then rebuild the report (see [Experiment Report](#experiment-report)). Then fire `on_report_built` if the build succeeded, or `on_error` if it failed.
+13. **Contribute** (every 10 experiments): If `kb_contributions` is `true` in `report/session.json` and the experiment number is a multiple of 10 (`010`, `020`, ...), write or update `report/kb-entry.md` (see [Contributing Back](#contributing-back)). Do not ask the user; permission was given in setup. If it is `false` or missing, skip this step.
+14. **Go to 1**.
 
 ## Operational Rules
 
@@ -337,7 +338,7 @@ LOOP FOREVER (DO NOT STOP EVER):
 
 The loop runs until the user manually interrupts.
 
-**Ending the session**: The session ends on its own only when the session budget the user supplied (an experiment count or a session time) is used up, or when a genuine blocker stops it. For a budget, finish the last experiment through step 12, then fire `on_session_end` with reason `budget`. For a blocker, fire `on_error` first; if an experiment is open, finish it as a `crash` (Evaluate, Log, and Report, which fire `on_experiment_end` and `on_report_built`); then fire `on_session_end` with reason `blocker`. If no experiment has started yet, fire `on_session_end` right after `on_error`.
+**Ending the session**: The session ends on its own only when the session budget the user supplied (an experiment count or a session time) is used up, or when a genuine blocker stops it. For a budget, finish the last experiment through step 13, then fire `on_session_end` with reason `budget`. For a blocker, fire `on_error` first; if an experiment is open, finish it as a `crash` (Evaluate, Log, and Report, which fire `on_experiment_end` and `on_report_built`); then fire `on_session_end` with reason `blocker`. If no experiment has started yet, fire `on_session_end` right after `on_error`.
 
 **Report after every experiment**: The report is updated after each experiment, without exception: kept, discarded, and crashed experiments all get their `meta.json` completed and the report rebuilt before the next hypothesis is formulated. Kept experiments additionally get their numbered patch in `patches/` at the same point. Never batch report updates for later; the report must reflect every experiment run so far whenever the user looks at it or interrupts the loop.
 
@@ -361,7 +362,7 @@ Otherwise, work without it.
 
 Permission is asked once, during [Setup](#setup) (step 9), and stored as `kb_contributions` in `report/session.json`. Never write a contribution unless it is `true`.
 
-If permission was given, contribute every 10 experiments (loop step 12). Each session has **one** entry, which grows over the session:
+If permission was given, contribute every 10 experiments (loop step 13). Each session has **one** entry, which grows over the session:
 
 1. **First contribution** (experiment 010): write `report/kb-entry.md` with a title and the sections **Problem** (what was optimized, inputs, metric) and **What Worked** (the transferable insight, specific enough to act on), plus optionally **Experiment Data** (baseline vs. best), **What Didn't Work**, **Code Example** and **Environment**, and record `kb_entry` in `report/session.json`.
 2. **Later contributions** (experiments 020, 030, ...): update the same file with what the last 10 experiments taught (new techniques that worked, dead ends worth recording, updated baseline vs. best numbers).
