@@ -239,6 +239,18 @@ Use multi-component AAE: instrument the components, test one hypothesis per
 component in a shared benchmark run, and commit each component change separately.
 ```
 
+### Hooks
+
+AAE hooks run your own commands at events of the loop, for example a notification when an experiment ends or a copy of `report/` to shared storage after every rebuild. During setup the agent asks whether you want any and records them in `report/session.json`:
+
+```json
+"hooks": {"on_experiment_end": "~/bin/notify.sh",
+          "on_report_built": "./tools/sync_report.sh",
+          "on_error": "~/bin/notify.sh"}
+```
+
+The events are `on_experiment_start`, `on_experiment_end`, `on_report_built`, `on_session_end`, and `on_error`. Each hook gets the event data in environment variables such as `AAE_EXP`, `AAE_STATUS`, and `AAE_REPORT_DIR`, and its output goes to `report/hooks/`; `hook_timeout` limits each command (default 60 s). The agent runs these hooks itself, on any host; they are not Claude Code's `settings.json` hooks. Hooks only observe: they cannot reject a change or stop the loop. See [Hooks](AAE.md#hooks) for when each event fires and what it passes.
+
 ### Keeping the Loop Alive with Agent Teams
 
 In practice, even with `--dangerously-skip-permissions`, the agent may eventually stop and ask for user input instead of continuing the loop. To solve this, use Claude Code's **Agent Teams** feature to set up a manager/executor pair that keeps the loop running autonomously.
