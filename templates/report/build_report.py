@@ -260,10 +260,11 @@ def write_accepted(s, exps, base, gen):
             step = s.gain(prev["metric"], m["metric"]) if prev else None
             tot = s.gain(base["metric"], m["metric"]) if base else None
             pname = Path(m.get("patch") or f"{i:04d}").name
+            # no backslash inside the braces of an f-string: Python before 3.12 rejects it
+            step, tot = ("--" if g is None else f"{g:.3f}$\\times$" for g in (step, tot))
             L.append(f"\\texttt{{{esc(pname[:4])}}} & \\hyperref[exp:{m['exp']}]{{{label(m)}}} & "
                      f"{tex(short_title(m, 60))} & {num(m['metric'])} & "
-                     f"{'--' if step is None else f'{step:.3f}$\\times$'} & "
-                     f"{'--' if tot is None else f'{tot:.3f}$\\times$'} & {stat_cells(m, scale)}\\\\")
+                     f"{step} & {tot} & {stat_cells(m, scale)}\\\\")
             prev = m
         L.append(r"\bottomrule\end{tabularx}}")
         L.append(r"\par{\small\color{ink!80}\emph{step}: improvement factor over the previous best; "
@@ -385,7 +386,8 @@ def write_experiments(s, exps, gen):
             head.append(f"patch \\texttt{{{esc(Path(m.get('patch') or f'{patch_no:04d}').name)}}}")
         L.append(f"\\subsection*{{{label(m)}\\ \\ {tex(m.get('title') or short_title(m))}}}\\label{{exp:{m['exp']}}}")
         L.append(f"\\addcontentsline{{toc}}{{subsection}}{{{label(m)}}}")
-        L.append(f"{BADGE.get(st, '')}\\hfill{{\\small\\color{{ink!70}}{' \\textperiodcentered\\ '.join(head)}}}\\par")
+        head = " \\textperiodcentered\\ ".join(head)
+        L.append(f"{BADGE.get(st, '')}\\hfill{{\\small\\color{{ink!70}}{head}}}\\par")
         used = 4
         L.append(r"\begin{hypbox}\small\textbf{Hypothesis.} " + tex(m.get("hypothesis")) + r"\end{hypbox}")
         used += text_lines(m.get("hypothesis")) + 2
