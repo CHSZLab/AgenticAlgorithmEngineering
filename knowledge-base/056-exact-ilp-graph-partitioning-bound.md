@@ -3689,3 +3689,32 @@ An enumeration check on small graphs passed the new code, and also a version tha
 of it was missing did wrong bounds appear. On small graphs the relaxation has so much slack that it hides moderate errors.
 Plant several errors of different size and kind, and state what the check can see. Here it backs up a written argument for
 each term, and does not replace one.
+
+## Benchmark the thread counts in between
+
+All sweeps ran with 1 and 16 threads. The first ones with 4 and 8 showed bounds up to 29 % lower than with 16 on some graphs,
+and partitions with 4 threads that were no better than with one (mean excess over the best known cut 0.89 % with 1 thread,
+0.87 % with 4, 0.13 % with 8). The causes were limits that had been tuned at the two ends: a method that was tried only if
+one of its rounds fits into 6 % of the time, a search in its own process that starts from 8 threads on, and fixed factors
+between two methods whose speeds change with the threads in different ways. To find such limits, tabulate the result of
+every instance over 1, 4, 8 and 16 threads and look at two things: jumps far above the ratio of the threads, and any instance
+that gets worse with more threads. A fixed set of 28 runs with 4 and 8 threads takes 12 minutes and is now part of every commit.
+
+## A trial has to count what the choice is about
+
+A short trial chose between two ways to grow trees by their price per tree. Both cost the same within half a percent, but one
+took 1.7 times as long. The choice was a draw, and the same program gave a bound of 149,000 or 174,000 on one graph. With the
+time in the rule all runs gave 174,000 to 175,000. Sixty-four samples instead of four changed nothing: the rule was wrong,
+not the sample too small. Log the numbers a trial decided on, otherwise this looks like noise.
+
+## A forecast must not pass a known limit
+
+A linear forecast of a lower bound predicted 405,000 where a solution of 400,286 was known, and the wrong method won. Let
+the expected gain g fade towards the limit L: v + g / (1 + g / (L - v)). The replay of 478 logged decisions scored the rule
+before any new run. It also exposed a first version that shrank the value already reached, not only the gain.
+
+## Improve a part of the solution
+
+With 16 blocks and more, the strong heuristic on four blocks that share many cut edges improves a partition faster than a
+step for all blocks (gap with 9 to 64 blocks 28.7 to 27.9 % on large graphs, two repeats). With 8 blocks the group is half the
+graph, takes the time of a full step and made one cut 2.7 % worse. The rule should follow the share of the graph in a group.
