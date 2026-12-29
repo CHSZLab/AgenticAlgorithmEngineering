@@ -3756,3 +3756,32 @@ gain and the other could go. The loss was present with either part, so the first
 With 20 solves of 16 threads each on 8 cores, a new version proved 85 instead of 88 of 150 small instances. With 16 free cores
 per solve both proved all 150, but the new version took 16 % longer, which the overloaded test had not shown. Compare proofs
 and the time to the proof on free cores, and use the overloaded runs only to look for wrong answers.
+
+## What one early look at two methods can and cannot predict
+
+Two flow bounds share the threads, and only one should run to the end. In about 90 logged runs of both on 43 graphs, the winner
+after 75 s often trailed for a long time, and no single early quantity (value, slope, share of the round done) told the winner reliably. Two
+looks did better: at 1.5 s drop the second method only if it is far behind, at 9 s compare forecasts. In a test that leaves out
+one graph at a time this gives up 1.3 % of the better value on average, against 1.8 % for always taking the first method and
+12 % for always taking the second. So the gain of a good rule over the best fixed choice is small, and a trial that costs a
+few percent of the time can eat it up.
+
+## A trial has side effects on everything that runs beside it
+
+- Let the work of the loser count. A trial in turns inside the main run loses less than one before it.
+- Skip it where the whole solve is short. With 4 threads, 150 small graphs took 793 s instead of 425 s with the trial.
+- Something else may wait for its result. A third method was compared with a value that had grown during the trial, got only a
+  quarter of the threads and lost 9 % on one graph. Comparing with the value from the start of the trial brought that back.
+- End it at whole rounds. A flat stretch in the middle of a round says nothing about the next round.
+
+## Alternate the versions when two sweeps disagree with two
+
+A change that acts only after the bounds seemed to cost a bound in both of its sweeps, while the old version kept it in both.
+Six alternating repeats of that one graph showed the old version losing it three times and the new one never. Two against two
+is split like this by chance too often to blame the change, or to clear it.
+
+## Improve from every search, not only from the best one
+
+The best partition of several long searches is not always the one that a last improvement brings furthest. Starting it from the
+end of each search lowered the cuts by 0.05 to 0.09 % on large graphs, and no graph got worse by more than 0.2 %. Small, but
+free when threads are idle at the end.
