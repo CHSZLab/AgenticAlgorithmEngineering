@@ -3766,6 +3766,17 @@ one graph at a time this gives up 1.3 % of the better value on average, against 
 12 % for always taking the second. So the gain of a good rule over the best fixed choice is small, and a trial that costs a
 few percent of the time can eat it up.
 
+Correction: the test program behind these numbers ran the first method with much smaller steps than the solver does, and with
+those it is clearly weaker (58 instead of 81 % of the best cut on one graph). The percentages describe the test program. They
+do not show that the rule is right for the solver, only sweeps with the solver itself can.
+
+## A test program must call a method as the solver does
+
+Profiles, comparisons and thresholds came from a small program around the same code, with other step sizes in one call. Nobody
+noticed for hours, since every number looked plausible. Before using such a program, run it on two or three graphs for which the
+log of the solver has the same quantity after the same time, and expect the same value. Limits that are checked on their own,
+such as the cost of a feasible fractional cut, stay valid.
+
 ## A trial has side effects on everything that runs beside it
 
 - Let the work of the loser count. A trial in turns inside the main run loses less than one before it.
