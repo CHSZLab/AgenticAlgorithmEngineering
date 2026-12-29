@@ -3718,3 +3718,41 @@ before any new run. It also exposed a first version that shrank the value alread
 With 16 blocks and more, the strong heuristic on four blocks that share many cut edges improves a partition faster than a
 step for all blocks (gap with 9 to 64 blocks 28.7 to 27.9 % on large graphs, two repeats). With 8 blocks the group is half the
 graph, takes the time of a full step and made one cut 2.7 % worse. The rule should follow the share of the graph in a group.
+
+## A better input can hide a better start
+
+A new phase handed a better partition (54 instead of 56) to a local search that goes on from the best partition known. The
+search got stuck at 48; from its own start it had reached 43. If a search has several possible starts, go on from the best
+given one and from its own best one, and split the time. A sweep over many graphs found this, the 20 graphs used during
+development did not.
+
+## Warm lengths help one kind of flow and harm the other
+
+Two methods compute a lower bound from flows that are steered by edge lengths. Starting the lengths from the cut of the best
+partition is valid in both, since the bound is computed from the loads alone. Where lengths rise and fall with the load, the
+gain after 60 s was 5 to 21 % on four real graphs and a loss of 3 to 6 % on two (one or two repeats). Where lengths only grow
+(multiplicative weights), a factor of 10 on the cut edges cost 15 to 27 % on all five graphs: a wrong start is never taken
+back. After 150 s little of the gain is left, so this is a gain of time, not of the final value.
+
+## Continue a round, do not start it again
+
+An iterative bound was called several times for short trials. Each call shuffled the nodes with the same seed and began at the
+first one, so the trials worked through the same nodes again. Keep the order and the position between calls, and log the share
+of the round that is done; the value alone looked like slow convergence.
+
+## Two methods side by side need a forecast, not the present value
+
+A second bound beside the first took most of the threads whenever it was 1.5 times ahead. The first one starts slowly and
+climbs long, so it was starved exactly where it would have won. On one graph it reached 21,380 of 21,775 alone, and the
+combined solver 18,170.
+
+## Test the halves of a change separately
+
+A change with two parts gained on most graphs and lost 4 % on one. The parts alone showed that one of them brought all the
+gain and the other could go. The loss was present with either part, so the first guess about its cause was wrong as well.
+
+## Count proofs on free cores
+
+With 20 solves of 16 threads each on 8 cores, a new version proved 85 instead of 88 of 150 small instances. With 16 free cores
+per solve both proved all 150, but the new version took 16 % longer, which the overloaded test had not shown. Compare proofs
+and the time to the proof on free cores, and use the overloaded runs only to look for wrong answers.
