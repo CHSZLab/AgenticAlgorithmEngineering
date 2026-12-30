@@ -3796,3 +3796,44 @@ is split like this by chance too often to blame the change, or to clear it.
 The best partition of several long searches is not always the one that a last improvement brings furthest. Starting it from the
 end of each search lowered the cuts by 0.05 to 0.09 % on large graphs, and no graph got worse by more than 0.2 %. Small, but
 free when threads are idle at the end.
+
+## Longer limits are a test of the rules for time
+
+Compare every run with itself at a shorter limit. Bounds that get worse with more time cannot be scatter of the instance set,
+and each one points to a rule. Here a relaxation was compared with a competing bound before its strongest constraints had been
+added. With a long limit that comparison came earlier in the life of the relaxation, so one bound fell by 23 % between two and
+five minutes. Two repairs were enough: add all constraint families once before the first judgement, and give a family that has
+just come in the rounds that it needs to settle.
+
+## Forecasts of a competitor were wrong wherever they decided
+
+A rule ended one method because a forecast said that the other would pass it. In 925 logged runs the forecast alone decided nine
+times, and was wrong each time. Comparing with what the competitor has already proven is simpler and lost nothing. A second
+forecast of the same kind was right in 18 of 55 cases, and still removing it cost 5 % on one graph. So count how often a forecast
+decides and how often it is right, and then test the removal of each one alone.
+
+## An estimated loss is no price
+
+A state of a dual method can be proven after paying a loss, which is estimated beforehand. Taking the state with the largest value
+after the estimated loss looks better than taking the one with the smallest loss, and was 12 % worse on one family of graphs. The
+estimate was often far too low for states that were not settled, so the rule preferred exactly those. If an estimate errs to one
+side, prefer the choice that depends on it least.
+
+## Two changes on one path cannot be judged while one of them is wrong
+
+A limit on the number of new constraints looked like a loss, and a new order for the factorization like a gain of 7 %. Both were
+measured on top of the wrong choice above. After its repair the limit was a gain of up to 10 %, and the gain of the new order was
+gone, since it had only softened the damage. When a base is repaired, repeat the open and the discarded tests that touch the same path.
+
+## Work after the last look is lost
+
+A bound was computed every 50 steps, and the phase ended by the clock. A binary that was 3 % slower for no visible reason missed one
+look and lost 3 to 27 % on some graphs, in every repeat, which looked like an effect of an unrelated change. Three remedies: compute
+the bound once more at the end if there is time, store each certified value at once instead of at the end of the phase, and let a rule
+that compares time with the number of looks decide only right after a look. On the 56 runs that were affected the first two brought
+0.4 % on average, at most 7 %, with no loss above 0.2 %.
+
+## Say which mean it is
+
+A helper script printed geometric means under a header that said medians, and the wrong label went into notes and reports. For
+runs with two states the two differ in sign: -6.2 % and +0.3 % for the same 16 repeats. Print both, with the sorted values.
