@@ -3922,3 +3922,47 @@ Of eleven planted errors in a branching procedure, enumeration of small graphs m
 appeared on deeper trees. The last one, rules of a finished case left active, cannot show on graphs that need only a few cases. It was
 checked as a property instead: before every case no rule may be active. On real graphs this held for the real code and failed at once
 for the planted error.
+
+## Prove a large semidefinite bound with random vectors instead of a factorization
+
+A dual bound of a semidefinite relaxation is valid only if a large sparse matrix is positive semidefinite. A Cholesky
+factorization proves this, but it fills in on large graphs without small separators. If an error probability is allowed, products
+with the matrix are enough:
+
+- Scale the matrix A so that its diagonal is about 1 and take a safe upper bound R of its norm. A Chebyshev polynomial of
+  1 - 2A/R stays within [-1, 1] on the eigenvalues in [0, R] and grows exponentially below 0.
+- Apply it to a block of 8 independent Gaussian vectors. If A had an eigenvalue below -e, the block would have to grow beyond a
+  computable norm, except with the probability that all 8 vectors are almost orthogonal to its eigenvector. For
+  an error probability delta the part of the block along the eigenvector can be as short as about delta with one vector, but only
+  as short as about the eighth root of delta with 8 (chi-square distribution). So 1e-15 costs only a somewhat higher degree. Shift the dual solution by the proven e and the bound is safe.
+- Rounding belongs into the inequality. Bound the error of each step of the recurrence from the measured norms, and carry it to
+  the end with the polynomials of the second kind. In our runs with a degree of 400 to 700 this term was 0.01 to 0.03.
+- Draw the numbers after the matrix is fixed. Every further matrix that is tested needs new numbers and its own share of the
+  probability, also if it is only a repaired version of the first one. Print the number of tests, the total probability and the seed.
+- Keep strict and probabilistic bounds apart in the output and in all tables. Otherwise a loss of the strict bound hides behind
+  the gain of the other one.
+
+With one thread and 60 s the mean gap fell from 47.3 to 39.8 % on 56 large or dense graphs that had not been used before, and the
+better of both bounds was more than 5 % better in 17 of them. With 16 threads there was no gain, the strict methods were as good.
+
+## Entering a second phase was harder than the phase itself
+
+The first forecasts of the new phase cost meshes half of their strict bound. What worked in the end:
+
+- Start it from the vectors of the attempt before, also if that attempt was given up. Throwing them away put one graph on an edge
+  between 60,000 and 900.
+- Leave after a few rounds if even the value without its error term is below the forecast of the other method.
+- At a later look extrapolate both the value and the error term to the end of the phase. The present sum of the two rejects
+  runs whose error term still falls quickly.
+
+## A confirmation set is used up by the first hint taken from it
+
+The reason for the last rule was found in logs of the confirmation set. From then on it was no confirmation any more. A new set of
+56 runs, with list and checksum written down before the first run, took a few minutes and answered the question.
+
+## Record the state at the start before comparing two builds
+
+One proof succeeded in 19 of 32 repeats with one build and in 2 of 32 with the other, although the changed code was never reached.
+A test with a fixed number of steps still gave different results and seemed to exclude the clock. Checksums showed that the
+search before it, also limited by time, had handed over different starts. From the same start and with the same number of steps
+both builds agreed.
