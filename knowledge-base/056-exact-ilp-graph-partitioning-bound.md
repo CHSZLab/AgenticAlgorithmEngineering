@@ -3966,3 +3966,35 @@ One proof succeeded in 19 of 32 repeats with one build and in 2 of 32 with the o
 A test with a fixed number of steps still gave different results and seemed to exclude the clock. Checksums showed that the
 search before it, also limited by time, had handed over different starts. From the same start and with the same number of steps
 both builds agreed.
+
+## A bundle method can take itself for converged
+
+A proximal bundle method for the prices of a Dantzig-Wolfe master stopped when the value of its cutting-plane model came within a
+small tolerance of the best bound. The prices of the next step are centre + residual / weight, and the inner quadratic program is
+solved only approximately. With a tiny weight the small error of the residual moves the prices far, the model value falls below the
+bound, and the test holds although nothing has converged.
+
+- An exact model value never lies below the bound. If it does, take shorter steps instead of stopping.
+- Stop on the aggregate: the combination of columns behind the step must cost hardly more than the bound and must cover every
+  row up to a small residual. Its cost is also the value the bound is heading for, so it shows when the next integer is out of reach.
+- Without that last rule the repaired method ran until its time was over, because the bound stalled a few hundredths below an integer.
+- The hint was that repeats of one instance ended with different bounds, although the optimum of the prices is unique. The bounds
+  were all valid, so no correctness check could find it. Compare numbers that have to be unique across repeats.
+- The first test "without the early stop" used the same faulty comparison and looked like a confirmation that all was well.
+
+On graphs with small separators the bound rose for example from 548 to 560 with a best cut of 567.
+
+## When the bound stands, choose the solution from all exact columns
+
+Often the bound rounds up to the optimum and only a solution is missing. Keep every column seen, those of each pricing round and
+those of each heuristic solution, and let a small set partitioning program with a cutoff pick the solution. One with 1,157
+columns took 0.05 s and found the optimum in 8 of 8 repeats, where random changes of the prices found it in 2 of 8. More time for the random search had
+not helped.
+
+An earlier experiment had fed such a pool with more columns of a heuristic pricing and gained nothing. The exact columns
+make the difference, or so it seems; the two were not compared side by side.
+
+## Test discarded ideas again after a fault is found below them
+
+Branching in the same method had been discarded because most instances stayed on a plateau. Its nodes used the faulty stop as well.
+Note in the ledger which component a verdict depends on, so that a later repair points to the verdicts it calls into question.
