@@ -3837,3 +3837,34 @@ that compares time with the number of looks decide only right after a look. On t
 
 A helper script printed geometric means under a header that said medians, and the wrong label went into notes and reports. For
 runs with two states the two differ in sign: -6.2 % and +0.3 % for the same 16 repeats. Print both, with the sorted values.
+
+## Many small blocks: prices from every small connected set
+
+Where a block holds only a few nodes, a lower bound can be had without a linear program. Give node v a price p(v) so that every
+connected set S of weight at most U satisfies p(S) <= c(S), half the weight of the edges that leave S. Each block then costs at least
+its prices, so the sum over all nodes bounds the cut. Sets that are not connected are sums of connected ones, and conditions on the
+number or least weight of blocks only remove partitions, so neither needs a check.
+
+What made it work on 100,000 nodes with 3 to 8 nodes per block:
+
+- Start from the known partition: half of the cut edges of each node. From zero, the first rounds are the slowest ones.
+- Raise the prices with a smoothed step over the sets that are nearly tight, and list those again from time to time. A schedule tied
+  to the number of rounds left long runs half way; let the smoothing fall with the time, but by a bounded factor per round.
+- The bound comes from a last pass over all sets that does not use the list. Every violated set lowers the prices of its nodes, and
+  prices that only fall can be repaired by several threads at once. If the pass does not finish, there is no bound.
+- Decline by an estimated count of sets from a random sample. The first nodes of the order are a biased sample.
+
+On 59 runs with 16 threads the mean gap fell from 8.55 to 8.04 %, on the best one the bound rose by 35 %. It brought no new proofs.
+On graphs up to 20,000 nodes it is best before the linear program over blocks, not instead of it.
+
+## Before a phase is removed, count its solutions as well as its bounds
+
+One phase had raised the bound in none of 103 runs on large graphs and took 450 s in all, so it was removed there. The next sweep lost
+a proof: on a family of trees that phase had been the one that found the optimal partition. The count was right and answered only half
+of the question. A phase of an exact solver can close a gap from both sides.
+
+## Test the script of a check with a run that must fail
+
+A sweep of small regression runs ended after a second with its end marker in place. The list had two columns where the script read the
+third and fourth, so no run had started. Done markers show that a script ended, not that it measured something: count the results.
+The repeated check then found a lost proof that no other sweep had shown.
