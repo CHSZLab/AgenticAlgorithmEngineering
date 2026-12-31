@@ -3875,8 +3875,7 @@ Column generation over whole blocks has a tight relaxation, but its bound needs 
 small width that certificate is cheap: eliminate the nodes in order of least degree and keep, for each choice of the neighbours and each
 weight, the cheapest partial block. The value is a minimum over all blocks, connected or not, so any node prices give a valid bound.
 
-- A quarter of the open runs that were counted first had a component to split off, were trees or had width at most 10. Count such
-  structure before building a method for it.
+- Count the structure before building a method for it: 75 of 826 open runs had width at most 10, which was the ceiling to expect.
 - A proximal bundle method finds the prices. A general solver for its quadratic master took over a second per round; steps between two
   columns from the last solution took a few milliseconds.
 - Several runs had the right bound and no proof, because the partition was missing. Fix the blocks with the largest multipliers, price the
