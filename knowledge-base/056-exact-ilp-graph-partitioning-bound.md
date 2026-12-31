@@ -3868,3 +3868,32 @@ of the question. A phase of an exact solver can close a gap from both sides.
 A sweep of small regression runs ended after a second with its end marker in place. The list had two columns where the script read the
 third and fourth, so no run had started. Done markers show that a script ended, not that it measured something: count the results.
 The repeated check then found a lost proof that no other sweep had shown.
+
+## Exact pricing by dynamic programming where the width is small
+
+Column generation over whole blocks has a tight relaxation, but its bound needs a certificate that no better block exists. On graphs of
+small width that certificate is cheap: eliminate the nodes in order of least degree and keep, for each choice of the neighbours and each
+weight, the cheapest partial block. The value is a minimum over all blocks, connected or not, so any node prices give a valid bound.
+
+- A quarter of the open runs that were counted first had a component to split off, were trees or had width at most 10. Count such
+  structure before building a method for it.
+- A proximal bundle method finds the prices. A general solver for its quadratic master took over a second per round; steps between two
+  columns from the last solution took a few milliseconds.
+- Several runs had the right bound and no proof, because the partition was missing. Fix the blocks with the largest multipliers, price the
+  rest again, and fill up greedily.
+- The bound is flat first and rises steeply later. A stop by early progress lost useful runs already at 15 % of the time.
+- The work is known after the elimination, so the method enters by estimated work, not by a class of graphs. When it declines it must
+  leave no trace in the state of the solver.
+
+One thread, 60 s, 1149 runs: 289 to 301 proofs, shared proofs in about 0.88 of the time.
+
+## Repeats at one setting do not separate an effect from a tipping point
+
+One run lost 6 % of its bound in every repeat of a new version. A copied variable looked like the cause, was repaired, and the loss stayed.
+With the time limit shifted by a few percent, the old version lost the same 6 %. A rule that looked once per time slice tipped between two
+states, and the new version had only moved the time a little. Shift the limit slightly before naming a cause.
+
+## Count how far the partitions are from the best ones before improving the search
+
+Three searches with five to ten times the time showed that 271 of 492 partitions of open runs were more than 1 % too high. Reading the
+same logs at equal time said where to search: new starts needed 100 s to catch up, going on from the best partition paid from the start.
