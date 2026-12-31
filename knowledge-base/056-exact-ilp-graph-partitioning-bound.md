@@ -3896,3 +3896,29 @@ states, and the new version had only moved the time a little. Shift the limit sl
 
 Three searches with five to ten times the time showed that 271 of 492 partitions of open runs were more than 1 % too high. Reading the
 same logs at equal time said where to search: new starts needed 100 s to catch up, going on from the best partition paid from the start.
+
+## Search at the best partition, and keep a little time for the last search
+
+Simulated annealing on boundary nodes, for as long as the swap searches before it, lowered the cuts of open runs by 0.47 and 0.24 % on two
+sets with one thread, and no proof was lost. Two details mattered.
+
+- 74 of 814 open runs had ended before their last improvement of the partition. Keeping 1 % of the limit for it was enough. With 3 % the
+  lower bounds of large graphs lost 0.3 % and the cuts gained nothing.
+- One proof became rarer: a bound phase closed that graph only from one particular start. When a proof depends on the partition found first,
+  every better search moves it. Repair the bound phase, not the search.
+
+## Watch the machine during the whole sweep
+
+A sweep showed bounds up to 93 % lower on large graphs that never enter the changed code. Other jobs without core limits had used the
+hardware threads next to the measured ones. A check at the start would have missed them, because they came and went.
+
+- Log every foreign process above one core, every few seconds, for as long as the sweep runs.
+- First look at the runs that cannot be touched by the change. If they moved, the sweep says nothing about the change.
+- Some bounds have two levels and the load decides between them. Interleave the versions in one sweep instead of comparing with an old one.
+
+## A planted error that is not found needs a reason
+
+Of eleven planted errors in a branching procedure, enumeration of small graphs missed four at first. Two were harmless by construction, one
+appeared on deeper trees. The last one, rules of a finished case left active, cannot show on graphs that need only a few cases. It was
+checked as a property instead: before every case no rule may be active. On real graphs this held for the real code and failed at once
+for the planted error.
