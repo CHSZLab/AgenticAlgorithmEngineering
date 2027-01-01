@@ -4039,3 +4039,49 @@ Cuts on three rows had been discarded as scatter in several sweeps. After the re
 Three errors planted in the code that resumes a case were not found. None of them could be: any rows and any prices of the right
 sign give a valid bound, so those errors only made it weaker. Errors that charge a price twice, or raise a stored bound, were
 found at once. Decide for each planted error whether it can push the bound too high before counting it as a test.
+
+## Use the number of blocks as a row of its own
+
+For small blocks the partition can be relaxed to a cover of the nodes by connected parts that each fit into a block. This loses the
+number of blocks: k non-empty blocks have at least k connected parts, and where k blocks may weigh clearly more than the graph, the
+relaxation likes to use fewer and heavier ones. One row "at least k parts" with a price q gives the bound p(V) + k q.
+
+- The price q moves together with the prices of the nodes. A Newton step on q that shifts the prices of the nodes so that the bound
+  stays as it is costs almost nothing in a smooth method.
+- On 240 renumbered runs the shifted geometric mean of the gap fell from 7.19 to 6.64 %. Without a proof, though: a better
+  relaxation alone did not close a single run there.
+
+## Cuts on three nodes, priced inside the enumeration
+
+At most one block holds two or more of any three nodes. In the relaxation over connected parts these cuts closed most of the gap
+on some sparse graphs: 1381.4 to 1400.75 with a best cut of 1401, with about 2,700 cuts. Elsewhere they did nothing.
+
+- If the parts are priced by enumeration, a price on a triple is easy to honour: count for each triple how many of its nodes the
+  set holds, and charge once when the count becomes two. A set never pays less with more nodes, so the bounds of the search hold.
+- After that, list all parts whose reduced cost is at most t minus the bound. Every partition of cost t is made of these. An integer
+  program over the list gives the partition or refutes t.
+- With more than some 15,000 columns an interior point method without crossover kept the master problem usable. Any dual values are
+  good enough, because the pricing step repairs them.
+- On the 240 runs, 20 were proven, none before. They come from two graphs, each proven in all ten numberings.
+
+## Know which relaxations the finished one dominates
+
+A relaxation over whole blocks satisfies every condition that holds for each block alone or for each triple of nodes. Once its prices
+have settled, flow, matrix and edge models cannot give a better bound at their root. Giving their time to the exact choice of the
+parts turned a lost proof (0 of 24 repeats) into a sure one (24 of 24, and 13 of 24 before the change).
+
+- The loss had looked like scatter in one sweep: one run among 694. Repeat each lost run before calling it scatter.
+- Check first that the prices have settled, by comparing the proven bound with the value of the master problem.
+
+## Exact pricing by states along a node order did not pay
+
+Tables with one state for the chosen nodes in the frontier, their components and the weight price all connected sets in one pass.
+On triangulated meshes with 1,000 nodes and blocks of 8 to 16 no pass ended within three million states, and on a geometric graph a pass took
+20 s where the search from each node took 0.7 s. Parts that become connected only later make too many states. On a graph with
+a small frontier the same tables took 0.03 s and confirmed the value of the other method independently.
+
+## Plant one error for each check, and add the check that is missing
+
+An enumeration of small graphs found six of seven planted errors. The seventh, a price left out of one search, never changed a final
+answer there. Checking the prices directly on every connected set of random graphs found it at once. The usual fuzz graphs never
+reached the new step at all, so a build that forces it was compared with the old version as well.
