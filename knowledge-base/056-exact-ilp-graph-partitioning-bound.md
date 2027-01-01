@@ -3998,3 +3998,44 @@ make the difference, or so it seems; the two were not compared side by side.
 
 Branching in the same method had been discarded because most instances stayed on a plateau. Its nodes used the faulty stop as well.
 Note in the ledger which component a verdict depends on, so that a later repair points to the verdicts it calls into question.
+
+## A step weight that only grows brings a search tree to a standstill
+
+Each case of a branching started a bundle method with the step weight that the main loop had ended with, which was large. Every step
+without a gain made it larger still, up to 1e9, and the prices stood still although the fractional solution missed its rows by far.
+No bound was wrong, since any prices are valid, so no correctness check could find it; the cases just used up their time.
+
+- Tell the two kinds of a step without gain apart. If the value fell by much of what the model had promised, the step was too long.
+  If next to nothing changed while the rows are still missed, it was too short, and the weight has to shrink.
+- The same rule made the main loop slower. There the weight starts small, and the old rule was right.
+- Give a case a limit on steps without a gain, and split it again instead.
+
+## Cases that are left over belong to the next phase
+
+Moving the strongest bound to the front gave more proofs in total, 198 to 230 of 360, but three instances lost proofs in 12 repeats
+each. Its branching ended with the early share of the time, and the late phase began again from nothing. Keeping the open cases
+with their prices repaired one of the three; the other two needed the repair of the step weight above.
+
+- A total can hide losses that come back on the same instance every time. Repeat each lost instance before believing a sum.
+- If cuts are added to such a search, store them with the open cases. The prices of a case belong to the rows they were made for.
+
+## Random numberings are better samples than repeats
+
+With one thread and a fixed seed, repeats of a run follow nearly the same path, so 12 repeats can be one sample. Renumbering the
+nodes gives independent runs of the same problem with the same optimum. Two sweeps with 62 proofs each had made a version look
+stable; two more gave 69 and 68. Compare versions only within one sweep.
+
+With several threads the repeats do differ, but a run with two states needs many of them. Six repeats per version showed a
+difference with p about 0.015 on an instance where both versions ran the same steps. In 28 repeats each it was gone (p = 0.70).
+When a difference has no mechanism, more repeats come before an explanation.
+
+## A discard is only as good as the code below it
+
+Cuts on three rows had been discarded as scatter in several sweeps. After the repair of the step weight the same cuts gave
+131 to 144 proofs of 240, and one instance went from 1 to 13 proofs of 24. The cases they are used in had been standing still.
+
+## Plant errors in the direction that can do harm
+
+Three errors planted in the code that resumes a case were not found. None of them could be: any rows and any prices of the right
+sign give a valid bound, so those errors only made it weaker. Errors that charge a price twice, or raise a stored bound, were
+found at once. Decide for each planted error whether it can push the bound too high before counting it as a test.
